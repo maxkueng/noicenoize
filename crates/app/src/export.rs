@@ -1,4 +1,6 @@
-use crate::dsp::{Engine, Params};
+//! Renders a sound to a WAV file on a background thread.
+
+use noicenoize_dsp::{Engine, Params, Rng, seed};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -20,9 +22,19 @@ impl Format {
             Format::Float32 => "32-bit float",
         }
     }
+
+    pub fn bytes_per_sample(self) -> u32 {
+        match self {
+            Format::Pcm16 => 2,
+            Format::Pcm24 => 3,
+            Format::Float32 => 4,
+        }
+    }
 }
 
+/// A running or finished export, shared with the thread doing it.
 pub struct Job {
+    /// 0 to 1000.
     pub progress: AtomicU32,
     pub cancel: AtomicBool,
     pub result: Mutex<Option<Result<PathBuf, String>>>,
@@ -33,10 +45,41 @@ pub struct Request {
     pub sample_rate: u32,
     pub seconds: f64,
     pub format: Format,
+    /// Crossfade the end into the start, so the file can repeat without a click.
     pub seamless_loop: bool,
     pub path: PathBuf,
 }
 
+impl Request {
+    /// Size of the finished file, give or take its header.
+    pub fn megabytes(&self) -> f64 {
+        self.seconds * self.sample_rate as f64 * 2.0 * self.format.bytes_per_sample() as f64 / 1e6
+    }
+}
+
+/// A file name that says what is in the file and is new every second,
+/// e.g. `deep-red-60min-1766000000.wav`.
+pub fn file_name(preset: &str, minutes: f64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    format!("{}-{}min-{now}.wav", slug(preset), minutes.round() as u64)
+}
+
+fn slug(name: &str) -> String {
+    let slug: String = name
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    if slug.trim_matches('-').is_empty() {
+        "noise".into()
+    } else {
+        slug
+    }
+}
+
+/// Starts the export on its own thread. A failed or cancelled export leaves no file.
 pub fn spawn(req: Request) -> Arc<Job> {
     let job = Arc::new(Job {
         progress: AtomicU32::new(0),
@@ -57,7 +100,7 @@ pub fn spawn(req: Request) -> Arc<Job> {
 struct Sink {
     w: hound::WavWriter<std::io::BufWriter<std::fs::File>>,
     format: Format,
-    rng: crate::dsp::Rng,
+    rng: Rng,
 }
 
 impl Sink {
@@ -80,16 +123,14 @@ impl Sink {
 
 fn run(req: &Request, job: &Job) -> Result<(), String> {
     let fs = req.sample_rate;
-    let (bits, fmt) = match req.format {
-        Format::Pcm16 => (16, hound::SampleFormat::Int),
-        Format::Pcm24 => (24, hound::SampleFormat::Int),
-        Format::Float32 => (32, hound::SampleFormat::Float),
-    };
     let spec = hound::WavSpec {
         channels: 2,
         sample_rate: fs,
-        bits_per_sample: bits,
-        sample_format: fmt,
+        bits_per_sample: req.format.bytes_per_sample() as u16 * 8,
+        sample_format: match req.format {
+            Format::Pcm16 | Format::Pcm24 => hound::SampleFormat::Int,
+            Format::Float32 => hound::SampleFormat::Float,
+        },
     };
     if let Some(dir) = req.path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -98,7 +139,7 @@ fn run(req: &Request, job: &Job) -> Result<(), String> {
     let mut sink = Sink {
         w,
         format: req.format,
-        rng: crate::dsp::Rng::new(crate::dsp::seed()),
+        rng: Rng::new(seed()),
     };
 
     let mut engine = Engine::new(req.params, fs as f64);
@@ -154,6 +195,13 @@ fn run(req: &Request, job: &Job) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_names_are_plain_ascii() {
+        assert_eq!(slug("Deep Red (YT 6h)"), "deep-red--yt-6h-");
+        assert_eq!(slug("…"), "noise");
+        assert!(file_name("Ocean", 59.6).starts_with("ocean-60min-"));
+    }
 
     #[test]
     fn seamless_loop_has_no_seam() {

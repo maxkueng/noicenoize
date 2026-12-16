@@ -1,0 +1,21 @@
+[package]
+name = "noicenoize-android"
+description = "noicenoize for Android: the native library that android/ packages into the APK"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+# libnoicenoize_android.so, loaded by MainActivity.
+crate-type = ["cdylib"]
+
+# Everything is Android-only, so on other systems this crate builds to nothing
+# and `cargo build`, `cargo test` and `cargo clippy` work on the whole workspace.
+[target.'cfg(target_os = "android")'.dependencies]
+noicenoize-app.workspace = true
+eframe = { workspace = true, features = ["android-game-activity"] }
+log.workspace = true
+android_logger = "0.15.1"
+winit = { version = "0.30", default-features = false, features = ["android-game-activity"] }

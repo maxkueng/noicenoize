@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Writes the license notices of every crate in noicenoize's Linux dependency
-tree, for distribution next to the binary. Usage: third-party-licenses.py OUT"""
+"""Writes the license notices of every crate that ends up in the desktop
+binary, for distribution next to it. Usage: third-party-licenses.py OUT"""
 import json
 import pathlib
 import re
 import subprocess
 import sys
+
+# The package and platform of the binary that is distributed.
+PACKAGE = "noicenoize"
+PLATFORM = "x86_64-unknown-linux-gnu"
 
 NAME = re.compile(r"(licen[cs]e|copying|notice|copyright|^ofl|^ufl)", re.I)
 TEXT_SUFFIXES = {"", ".txt", ".md", ".mit", ".apache", ".apache2", ".bsd", ".zlib"}
@@ -29,13 +33,23 @@ def main(out: str):
     meta = json.loads(
         subprocess.check_output(
             ["cargo", "metadata", "--format-version", "1", "--locked",
-             "--filter-platform", "x86_64-unknown-linux-gnu"]
+             "--filter-platform", PLATFORM]
         )
     )
     packages = {p["id"]: p for p in meta["packages"]}
-    root = meta["resolve"]["root"]
+    deps = {n["id"]: n["dependencies"] for n in meta["resolve"]["nodes"]}
+    ours = set(meta["workspace_members"])
+    root = next(i for i in ours if packages[i]["name"] == PACKAGE)
+
+    # Everything the binary's package depends on, directly or not.
+    reached, todo = set(), [root]
+    while todo:
+        for dep in deps[todo.pop()]:
+            if dep not in reached:
+                reached.add(dep)
+                todo.append(dep)
     used = sorted(
-        (packages[n["id"]] for n in meta["resolve"]["nodes"] if n["id"] != root),
+        (packages[i] for i in reached - ours),
         key=lambda p: (p["name"], p["version"]),
     )
 

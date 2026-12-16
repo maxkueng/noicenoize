@@ -1,0 +1,11 @@
+[package]
+name = "noicenoize-dsp"
+description = "The noicenoize signal chain: colored noise, filters, EQ and motion"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

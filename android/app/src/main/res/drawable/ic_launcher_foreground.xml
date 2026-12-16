@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The curve of packaging/linux/noicenoize.svg, scaled to sit inside the
+    safe zone of an adaptive icon. Vector drawables have no blur, so the glow
+    is a few wide, faint strokes.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.27"
+        android:scaleY="0.27"
+        android:translateX="19.17"
+        android:translateY="15.12">
+        <path android:pathData="M36,92 C52,70 64,74 78,88 S104,104 122,120 S160,150 184,176 S210,200 222,206 L222,214 L36,214 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endColor="#0DE15F2D"
+                    android:endX="0"
+                    android:endY="214"
+                    android:startColor="#D9E15F2D"
+                    android:startX="0"
+                    android:startY="74"
+                    android:type="linear" />
+            </aapt:attr>
+        </path>
+        <path
+            android:pathData="M36,92 C52,70 64,74 78,88 S104,104 122,120 S160,150 184,176 S210,200 222,206"
+            android:strokeColor="#26FF8A50"
+            android:strokeLineCap="round"
+            android:strokeWidth="26" />
+        <path
+            android:pathData="M36,92 C52,70 64,74 78,88 S104,104 122,120 S160,150 184,176 S210,200 222,206"
+            android:strokeColor="#59FF8A50"
+            android:strokeLineCap="round"
+            android:strokeWidth="14" />
+        <path
+            android:pathData="M36,92 C52,70 64,74 78,88 S104,104 122,120 S160,150 184,176 S210,200 222,206"
+            android:strokeColor="#FFD6B0"
+            android:strokeLineCap="round"
+            android:strokeWidth="5" />
+    </group>
+</vector>

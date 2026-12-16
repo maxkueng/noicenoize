@@ -2,7 +2,7 @@
 # Builds dist/noicenoize-x86_64.AppImage inside Debian 11 (glibc 2.31),
 # so the result runs on any x86_64 distro from roughly 2020 onward.
 set -eu
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 mkdir -p dist
 python3 packaging/third-party-licenses.py dist/THIRD-PARTY-LICENSES.txt
 
@@ -10,15 +10,15 @@ docker run --rm -v "$PWD":/src -w /src -e HOST_UID="$(id -u)" -e HOST_GID="$(id 
   find /etc/apt -name "*.list" -o -name "*.sources" | xargs sed -i "/security/d"
   apt-get update -qq
   apt-get install -y -qq libasound2-dev pkg-config file wget >/dev/null
-  cargo build --release --target-dir target-portable
+  cargo build --release --locked --package noicenoize --target-dir target-portable
 
   app=/tmp/noicenoize.AppDir
   rm -rf "$app"
   install -Dm755 target-portable/release/noicenoize "$app/usr/bin/noicenoize"
-  install -Dm755 packaging/AppRun "$app/AppRun"
-  install -Dm644 packaging/noicenoize.desktop "$app/noicenoize.desktop"
-  install -Dm644 packaging/noicenoize.svg "$app/noicenoize.svg"
-  install -Dm644 packaging/noicenoize.svg "$app/usr/share/icons/hicolor/scalable/apps/noicenoize.svg"
+  install -Dm755 packaging/linux/AppRun "$app/AppRun"
+  install -Dm644 packaging/linux/noicenoize.desktop "$app/noicenoize.desktop"
+  install -Dm644 packaging/linux/noicenoize.svg "$app/noicenoize.svg"
+  install -Dm644 packaging/linux/noicenoize.svg "$app/usr/share/icons/hicolor/scalable/apps/noicenoize.svg"
   ln -sf noicenoize.svg "$app/.DirIcon"
   install -Dm644 LICENSE "$app/usr/share/doc/noicenoize/LICENSE"
   install -Dm644 dist/THIRD-PARTY-LICENSES.txt "$app/usr/share/doc/noicenoize/THIRD-PARTY-LICENSES.txt"

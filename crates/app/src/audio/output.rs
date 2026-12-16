@@ -1,83 +1,12 @@
-use crate::dsp::{Engine, Params};
+//! The cpal output stream that plays the engine.
+
+use super::Shared;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use noicenoize_dsp::Engine;
+use std::sync::Arc;
 
-pub const SCOPE_LEN: usize = 16384;
-const SLEEP_FADE_MS: u64 = 60_000;
-
-pub struct Scope {
-    pub buf: Vec<f32>,
-    pub buf_r: Vec<f32>,
-    pub pos: usize,
-    pub rms: f32,
-}
-
-pub struct Shared {
-    params: Mutex<Params>,
-    generation: AtomicU64,
-    pub playing: AtomicBool,
-    epoch: Instant,
-    sleep_end_ms: AtomicU64,
-    pub scope: Mutex<Scope>,
-}
-
-impl Shared {
-    pub fn new(params: Params) -> Arc<Self> {
-        Arc::new(Self {
-            params: Mutex::new(params),
-            generation: AtomicU64::new(1),
-            playing: AtomicBool::new(false),
-            epoch: Instant::now(),
-            sleep_end_ms: AtomicU64::new(0),
-            scope: Mutex::new(Scope {
-                buf: vec![0.0; SCOPE_LEN],
-                buf_r: vec![0.0; SCOPE_LEN],
-                pos: 0,
-                rms: 0.0,
-            }),
-        })
-    }
-
-    pub fn publish(&self, p: Params) {
-        *self.params.lock().unwrap() = p;
-        self.generation.fetch_add(1, Ordering::Release);
-    }
-
-    fn now_ms(&self) -> u64 {
-        self.epoch.elapsed().as_millis() as u64 + 1
-    }
-
-    pub fn set_sleep(&self, minutes: Option<u64>) {
-        let v = minutes.map_or(0, |m| self.now_ms() + m * 60_000);
-        self.sleep_end_ms.store(v, Ordering::Relaxed);
-    }
-
-    pub fn sleep_remaining_ms(&self) -> Option<u64> {
-        match self.sleep_end_ms.load(Ordering::Relaxed) {
-            0 => None,
-            end => Some(end.saturating_sub(self.now_ms())),
-        }
-    }
-
-    fn gate_target(&self) -> f64 {
-        if !self.playing.load(Ordering::Relaxed) {
-            return 0.0;
-        }
-        match self.sleep_remaining_ms() {
-            None => 1.0,
-            Some(0) => {
-                self.playing.store(false, Ordering::Relaxed);
-                self.sleep_end_ms.store(0, Ordering::Relaxed);
-                0.0
-            }
-            Some(rem) => (rem as f64 / SLEEP_FADE_MS as f64).min(1.0),
-        }
-    }
-}
-
+/// A playing output stream. Dropping it stops the sound.
 pub struct Audio {
     _stream: cpal::Stream,
     pub sample_rate: u32,
@@ -85,7 +14,11 @@ pub struct Audio {
 }
 
 fn host() -> cpal::Host {
-    cpal::host_from_id(cpal::HostId::PulseAudio).unwrap_or_else(|_| cpal::default_host())
+    #[cfg(target_os = "linux")]
+    if let Ok(host) = cpal::host_from_id(cpal::HostId::PulseAudio) {
+        return host;
+    }
+    cpal::default_host()
 }
 
 fn device_name(d: &cpal::Device) -> Option<String> {
@@ -145,8 +78,7 @@ where
     T: SizedSample + FromSample<f32>,
 {
     let channels = config.channels as usize;
-    let params = *shared.params.lock().unwrap();
-    let mut engine = Engine::new(params, config.sample_rate as f64);
+    let mut engine = Engine::new(shared.params(), config.sample_rate as f64);
     let mut seen = 0u64;
     let mut stereo: Vec<f32> = Vec::with_capacity(16384);
 
@@ -154,12 +86,8 @@ where
         .build_output_stream(
             config,
             move |out: &mut [T], _| {
-                let generation = shared.generation.load(Ordering::Acquire);
-                if generation != seen
-                    && let Ok(p) = shared.params.try_lock()
-                {
-                    engine.set_params(*p);
-                    seen = generation;
+                if let Some(p) = shared.params_since(&mut seen) {
+                    engine.set_params(p);
                 }
                 let gate = shared.gate_target();
                 let frames = out.len() / channels;
@@ -186,21 +114,9 @@ where
                     }
                 }
 
-                if let Ok(mut sc) = shared.scope.try_lock() {
-                    let mut acc = 0.0f32;
-                    for s in stereo.as_chunks::<2>().0 {
-                        let p = sc.pos;
-                        sc.buf[p] = s[0];
-                        sc.buf_r[p] = s[1];
-                        sc.pos = (p + 1) % SCOPE_LEN;
-                        acc += s[0] * s[0];
-                    }
-                    if frames > 0 {
-                        sc.rms = (acc / frames as f32).sqrt();
-                    }
-                }
+                shared.record(&stereo);
             },
-            |e| eprintln!("audio stream error: {e}"),
+            |e| log::error!("audio stream error: {e}"),
             None,
         )
         .map_err(|e| e.to_string())
@@ -213,7 +129,7 @@ mod tests {
     fn lists_and_opens_devices() {
         let devs = super::output_devices();
         eprintln!("{devs:#?}");
-        let shared = super::Shared::new(crate::dsp::Params::default());
+        let shared = super::Shared::new(noicenoize_dsp::Params::default());
         let a = super::start(shared.clone(), None).unwrap();
         eprintln!("default: {} @ {}", a.device, a.sample_rate);
         for d in &devs {

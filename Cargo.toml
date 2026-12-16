@@ -1,16 +1,22 @@
-[package]
-name = "noicenoize"
+[workspace]
+resolver = "3"
+members = ["crates/dsp", "crates/app", "crates/desktop", "crates/android"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Configurable colored-noise generator"
 repository = "https://github.com/maxkueng/noicenoize"
 
-[dependencies]
-cpal = { version = "0.18.2", features = ["pulseaudio"] }
+[workspace.dependencies]
+noicenoize-dsp = { path = "crates/dsp" }
+noicenoize-app = { path = "crates/app" }
+
+cpal = "0.18.2"
 eframe = "0.35.0"
-image = { version = "0.25", default-features = false, features = ["png"] }
 hound = "3.5.1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+log = "0.4"
 rustfft = "6.4.1"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
