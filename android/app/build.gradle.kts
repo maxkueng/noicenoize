@@ -58,18 +58,22 @@ dependencies {
 
 val rustAbis = providers.gradleProperty("noicenoize.abis").get().split(",").map(String::trim)
 val rustLibs = layout.buildDirectory.dir("rustJniLibs")
+val rustLibsDir = rustLibs.get().asFile
 
 val cargoBuild = tasks.register<Exec>("cargoBuild") {
     group = "build"
     description = "Builds the Rust library for ${rustAbis.joinToString()}."
     workingDir = rootDir.resolve("..")
     environment("ANDROID_NDK_HOME", android.ndkDirectory.absolutePath)
+    // Don't package libraries left over from a build for other ABIs.
+    val outputDir = rustLibsDir
+    doFirst { outputDir.deleteRecursively() }
     commandLine(
         listOf("cargo", "ndk") +
             rustAbis.flatMap { listOf("--target", it) } +
             listOf(
                 "--platform", libs.versions.minSdk.get(),
-                "--output-dir", rustLibs.get().asFile.absolutePath,
+                "--output-dir", rustLibsDir.absolutePath,
                 "build", "--release", "--locked", "--package", "noicenoize-android",
             ),
     )

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The curve of the app icon, for the status bar. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+    <group
+        android:translateX="-1"
+        android:translateY="-16">
+        <path
+            android:pathData="M36,92 C52,70 64,74 78,88 S104,104 122,120 S160,150 184,176 S210,200 222,206"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="20" />
+    </group>
+</vector>

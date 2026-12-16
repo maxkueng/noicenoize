@@ -3,8 +3,14 @@
 //! This builds into `libnoicenoize_android.so`. The Gradle project in
 //! `android/` packages it into the APK, and its `MainActivity` (a
 //! `GameActivity`) loads it and calls [`android_main`] on a thread of its own.
+//!
+//! The Kotlin side also keeps a foreground service running while sound
+//! plays, so Android lets it continue in the background. It learns what to
+//! do through the functions in [`bridge`].
 
 #![cfg(target_os = "android")]
+
+mod bridge;
 
 use noicenoize_app::{NoiseApp, Platform};
 use std::path::PathBuf;
@@ -26,11 +32,21 @@ fn android_main(android: AndroidApp) {
     let run = eframe::run_native(
         "noicenoize",
         options,
-        Box::new(move |cc| Ok(Box::new(NoiseApp::new(cc, platform)))),
+        Box::new(move |cc| {
+            let app = NoiseApp::new(cc, platform);
+            bridge::connect(app.remote(&cc.egui_ctx));
+            Ok(Box::new(app))
+        }),
     );
     if let Err(e) = run {
         log::error!("noicenoize stopped: {e}");
     }
+
+    // The activity is gone, and with it the app and its sound. Android would
+    // keep the process for the next launch, but the window system can only
+    // be set up once per process, so that launch needs a new one.
+    bridge::disconnect();
+    std::process::exit(0);
 }
 
 /// Settings in the app's private storage. Exports in its folder on shared

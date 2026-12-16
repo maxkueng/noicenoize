@@ -28,6 +28,8 @@ pub struct Shared {
     /// 0: no sleep timer. Otherwise milliseconds since `epoch`.
     sleep_end_ms: AtomicU64,
     scope: Mutex<Scope>,
+    /// The output stream reported an error and may have gone silent.
+    stream_lost: AtomicBool,
 }
 
 impl Shared {
@@ -43,6 +45,7 @@ impl Shared {
                 right: vec![0.0; SCOPE_LEN],
                 pos: 0,
             }),
+            stream_lost: AtomicBool::new(false),
         })
     }
 
@@ -106,6 +109,17 @@ impl Shared {
             }
             Some(rem) => (rem as f64 / SLEEP_FADE_MS as f64).min(1.0),
         }
+    }
+
+    /// For the output stream's error callback.
+    pub(super) fn mark_stream_lost(&self) {
+        self.stream_lost.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether the stream failed since the last call. It then needs reopening:
+    /// systems close a stream when its device goes away, e.g. headphones.
+    pub fn take_stream_lost(&self) -> bool {
+        self.stream_lost.swap(false, Ordering::Relaxed)
     }
 
     /// For the audio thread: appends interleaved stereo output to the scope.

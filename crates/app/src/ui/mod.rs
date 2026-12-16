@@ -8,16 +8,16 @@ mod top_bar;
 mod visuals;
 mod widgets;
 
-use crate::Platform;
 use crate::audio::{self, Audio, Shared};
 use crate::presets::{self, Preset};
 use crate::settings::Settings;
 use crate::viz::Viz;
+use crate::{Platform, Remote};
 use eframe::egui;
 use export::ExportPanel;
 use noicenoize_dsp::{Params, color_name};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use top_bar::OutputPicker;
 
 /// Narrower than this (a phone held upright), the controls go under the
@@ -34,6 +34,8 @@ pub struct NoiseApp {
     audio: Result<Audio, String>,
     /// The parameters the audio thread has.
     published: Params,
+    /// When the output stream was last reopened after it failed.
+    stream_reopened: Option<Instant>,
 
     builtins: Vec<Preset>,
     viz: Viz,
@@ -71,6 +73,7 @@ impl NoiseApp {
         let mut app = Self {
             platform,
             published: settings.params,
+            stream_reopened: None,
             settings,
             stored,
             shared,
@@ -95,6 +98,31 @@ impl NoiseApp {
             self.shared.set_sleep(None);
             self.sleep_choice = None;
         }
+    }
+
+    /// Playback control for use outside the interface.
+    pub fn remote(&self, ctx: &egui::Context) -> Remote {
+        Remote {
+            shared: self.shared.clone(),
+            ctx: ctx.clone(),
+        }
+    }
+
+    /// Opens a new output stream when the old one failed, which is how
+    /// systems report that its device is gone (headphones unplugged, say).
+    /// At most every few seconds, in case the new stream fails right away too.
+    fn reopen_lost_stream(&mut self) {
+        let recently = self
+            .stream_reopened
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(3));
+        if recently || !self.shared.take_stream_lost() {
+            return;
+        }
+        self.stream_reopened = Some(Instant::now());
+        // Close the old stream before opening the new one.
+        self.audio = Err("reopening".into());
+        self.audio = audio::start(self.shared.clone(), self.settings.device.as_deref())
+            .or_else(|_| audio::start(self.shared.clone(), None));
     }
 
     fn sample_rate(&self) -> f64 {
@@ -210,6 +238,7 @@ impl eframe::App for NoiseApp {
         let ctx = ui.ctx().clone();
         self.narrow = ui.available_width() < NARROW_BELOW_WIDTH;
         self.shortcuts(&ctx);
+        self.reopen_lost_stream();
         self.panels(ui);
         self.publish_params();
 

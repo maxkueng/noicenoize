@@ -54,7 +54,7 @@ To build the AppImage yourself (needs Docker; builds inside Debian 11 so the res
 
 ### Android
 
-There is no release for Android yet. You can build a debug APK yourself, see [Android](#android-1) below. It is an early build with a layout for phones. Still missing: playing on while the app is in the background, and an easy way to get at exported files.
+There is no release for Android yet. You can build a debug APK yourself, see [Android](#android-1) below. It is an early build with a layout for phones. It keeps playing in the background and with the screen off, and mixes with whatever other apps are playing. Still missing: an easy way to get at exported files.
 
 ## Usage
 
@@ -120,7 +120,7 @@ cd android
 
 Gradle runs `cargo ndk` itself. The first build compiles everything once per ABI and takes a while. To build for one ABI only, add `-Pnoicenoize.abis=arm64-v8a`.
 
-The app needs Android 8.0 or newer. Settings are kept in the app's private storage, and exports go to `Android/data/com.maxkueng.noicenoize/files/exports`.
+The app needs Android 8.0 or newer. While sound plays, a foreground service (`PlaybackService`) keeps the app alive in the background and shows a notification with a stop button. The app never asks for audio focus, so other apps' sound and the noise play together and neither pauses the other. Settings are kept in the app's private storage, and exports go to `Android/data/com.maxkueng.noicenoize/files/exports`.
 
 Built with [cpal](https://github.com/RustAudio/cpal) for audio and [egui](https://github.com/emilk/egui) for the interface.
 

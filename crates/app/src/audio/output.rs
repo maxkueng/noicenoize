@@ -81,6 +81,13 @@ where
     let mut engine = Engine::new(shared.params(), config.sample_rate as f64);
     let mut seen = 0u64;
     let mut stereo: Vec<f32> = Vec::with_capacity(16384);
+    let on_error = {
+        let shared = shared.clone();
+        move |e| {
+            log::error!("audio stream error: {e}");
+            shared.mark_stream_lost();
+        }
+    };
 
     device
         .build_output_stream(
@@ -116,7 +123,7 @@ where
 
                 shared.record(&stereo);
             },
-            |e| log::error!("audio stream error: {e}"),
+            on_error,
             None,
         )
         .map_err(|e| e.to_string())
