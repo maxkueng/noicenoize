@@ -25,7 +25,9 @@ pub fn slider(
 /// Makes the sliders that follow in `ui` take all the width that is left,
 /// allowing for the value shown next to them.
 pub fn fill_width(ui: &mut egui::Ui) {
-    let value_width = ui.spacing().interact_size.x + ui.spacing().item_spacing.x;
+    let spacing = ui.spacing();
+    let value_width =
+        spacing.interact_size.x + 2.0 * spacing.button_padding.x + spacing.item_spacing.x;
     ui.spacing_mut().slider_width = (ui.available_width() - value_width).max(80.0);
 }
 
