@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=noicenoize
+Comment=Configurable colored noise generator
+Exec=noicenoize
+Icon=audio-speakers
+Terminal=false
+Categories=AudioVideo;Audio;
+StartupWMClass=noicenoize
