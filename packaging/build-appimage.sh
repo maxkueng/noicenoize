@@ -3,6 +3,8 @@
 # so the result runs on any x86_64 distro from roughly 2020 onward.
 set -eu
 cd "$(dirname "$0")/.."
+mkdir -p dist
+python3 packaging/third-party-licenses.py dist/THIRD-PARTY-LICENSES.txt
 
 docker run --rm -v "$PWD":/src -w /src -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" rust:1-bullseye bash -euo pipefail -c '
   find /etc/apt -name "*.list" -o -name "*.sources" | xargs sed -i "/security/d"
@@ -18,10 +20,11 @@ docker run --rm -v "$PWD":/src -w /src -e HOST_UID="$(id -u)" -e HOST_GID="$(id 
   install -Dm644 packaging/noicenoize.svg "$app/noicenoize.svg"
   install -Dm644 packaging/noicenoize.svg "$app/usr/share/icons/hicolor/scalable/apps/noicenoize.svg"
   ln -sf noicenoize.svg "$app/.DirIcon"
+  install -Dm644 LICENSE "$app/usr/share/doc/noicenoize/LICENSE"
+  install -Dm644 dist/THIRD-PARTY-LICENSES.txt "$app/usr/share/doc/noicenoize/THIRD-PARTY-LICENSES.txt"
 
   wget -q -O /tmp/appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
   chmod +x /tmp/appimagetool
-  mkdir -p dist
   ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 /tmp/appimagetool --no-appstream "$app" dist/noicenoize-x86_64.AppImage
   chown -R "$HOST_UID:$HOST_GID" dist target-portable
 '

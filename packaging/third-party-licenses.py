@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Writes the license notices of every crate in noicenoize's Linux dependency
+tree, for distribution next to the binary. Usage: third-party-licenses.py OUT"""
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+NAME = re.compile(r"(licen[cs]e|copying|notice|copyright|^ofl|^ufl)", re.I)
+TEXT_SUFFIXES = {"", ".txt", ".md", ".mit", ".apache", ".apache2", ".bsd", ".zlib"}
+
+
+def license_files(root: pathlib.Path):
+    found = []
+    for path in sorted(root.rglob("*")):
+        rel = path.relative_to(root)
+        if not path.is_file() or len(rel.parts) > 2 or path.stat().st_size > 200_000:
+            continue
+        if path.suffix.lower() not in TEXT_SUFFIXES:
+            continue
+        in_fonts = len(rel.parts) == 2 and rel.parts[0] == "fonts" and path.suffix == ".txt"
+        if NAME.search(path.name) or in_fonts:
+            found.append(path)
+    return found
+
+
+def main(out: str):
+    meta = json.loads(
+        subprocess.check_output(
+            ["cargo", "metadata", "--format-version", "1", "--locked",
+             "--filter-platform", "x86_64-unknown-linux-gnu"]
+        )
+    )
+    packages = {p["id"]: p for p in meta["packages"]}
+    root = meta["resolve"]["root"]
+    used = sorted(
+        (packages[n["id"]] for n in meta["resolve"]["nodes"] if n["id"] != root),
+        key=lambda p: (p["name"], p["version"]),
+    )
+
+    parts = [
+        "noicenoize is MIT licensed. It is built from the Rust crates below,\n"
+        "whose license notices are reproduced here as their licenses require.\n"
+        "Where a crate offers a choice of licenses (\"A OR B\"), noicenoize uses\n"
+        "it under a permissive option. libasound (ALSA, LGPL-2.1) is linked\n"
+        "dynamically from the host system and is not distributed with noicenoize.\n"
+    ]
+    first_seen = {}
+    for p in used:
+        header = f"{p['name']} {p['version']}\nLicense: {p.get('license') or 'see files'}\n"
+        if p.get("authors"):
+            header += f"Authors: {', '.join(p['authors'])}\n"
+        if p.get("repository"):
+            header += f"Source: {p['repository']}\n"
+        texts = []
+        for f in license_files(pathlib.Path(p["manifest_path"]).parent):
+            body = f.read_text(errors="replace").strip()
+            key = " ".join(body.split())
+            if key in first_seen:
+                texts.append(f"--- {f.name} ---\n(identical to {first_seen[key]} above)\n")
+            else:
+                first_seen[key] = f"{f.name} of {p['name']} {p['version']}"
+                texts.append(f"--- {f.name} ---\n{body}\n")
+        if not texts:
+            texts.append(
+                "(the crate ships no license file; the standard texts of the licenses\n"
+                "named above are reproduced elsewhere in this file)\n"
+            )
+        parts.append("=" * 78 + "\n" + header + "\n" + "\n".join(texts))
+
+    pathlib.Path(out).write_text("\n".join(parts))
+    print(f"{out}: {len(used)} crates")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

@@ -25,14 +25,14 @@ A colored-noise generator for Linux. You shape the noise yourself, from white to
 
 ### AppImage
 
-If you have `noicenoize-x86_64.AppImage` (or build one, see below):
+Download `noicenoize-x86_64.AppImage` from the [latest release](https://github.com/maxkueng/noicenoize/releases/latest), then:
 
 ```sh
 chmod +x noicenoize-x86_64.AppImage
 ./noicenoize-x86_64.AppImage
 ```
 
-It runs on x86_64 distros with glibc 2.30 or newer: Ubuntu 20.04+, Debian 11+, Fedora 32+. If it doesn't start, install `libfuse2`, or run it with `--appimage-extract-and-run`.
+Each release also has a `.sha256` file for checking the download. It runs on x86_64 distros with glibc 2.30 or newer: Ubuntu 20.04+, Debian 11+, Fedora 32+. If it doesn't start, install `libfuse2`, or run it with `--appimage-extract-and-run`.
 
 ### From source
 
@@ -81,3 +81,15 @@ Everything runs in f64. The normalisation gain comes from integrating the chain'
 Built with [cpal](https://github.com/RustAudio/cpal) for audio and [egui](https://github.com/emilk/egui) for the interface.
 
 To regenerate the screenshot, run `NOICENOIZE_SCREENSHOT=docs/screenshot.png noicenoize --play`. It plays for 35 seconds, saves the window and quits.
+
+## Releases
+
+Pushing a `v*` tag that matches the version in `Cargo.toml` makes GitHub Actions run the tests, build the AppImage and publish a release with the AppImage, its checksum and the license notices:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE). Every dependency is under a permissive license (MIT, Apache-2.0, BSD, Zlib, ISC, Unicode-3.0, CC0). The bundled fonts are under OFL-1.1 and the Ubuntu Font Licence. `packaging/third-party-licenses.py` collects all of their notices into `THIRD-PARTY-LICENSES.txt`, which is shipped inside the AppImage and attached to each release.

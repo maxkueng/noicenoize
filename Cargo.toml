@@ -2,6 +2,9 @@
 name = "noicenoize"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
+description = "Configurable colored-noise generator"
+repository = "https://github.com/maxkueng/noicenoize"
 
 [dependencies]
 cpal = { version = "0.18.2", features = ["pulseaudio"] }

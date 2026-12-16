@@ -1,0 +1,55 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  appimage:
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag must match Cargo.toml version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $version"
+            exit 1
+          fi
+
+      - name: Build AppImage
+        run: ./packaging/build-appimage.sh
+
+      - name: Checksum
+        run: cd dist && sha256sum noicenoize-x86_64.AppImage > noicenoize-x86_64.AppImage.sha256 && cat noicenoize-x86_64.AppImage.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: noicenoize-appimage
+          path: |
+            dist/noicenoize-x86_64.AppImage
+            dist/noicenoize-x86_64.AppImage.sha256
+            dist/THIRD-PARTY-LICENSES.txt
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            dist/noicenoize-x86_64.AppImage \
+            dist/noicenoize-x86_64.AppImage.sha256 \
+            dist/THIRD-PARTY-LICENSES.txt \
+            LICENSE \
+            --title "noicenoize $GITHUB_REF_NAME" \
+            --generate-notes
