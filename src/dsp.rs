@@ -678,7 +678,7 @@ impl Engine {
         let width_g = (2.0 / (1.0 + w * w)).sqrt();
         let vol_target = db_to_gain(self.params.volume_db);
 
-        for frame in out.chunks_exact_mut(2) {
+        for frame in out.as_chunks_mut::<2>().0 {
             if self.block_pos == 0 {
                 self.update_modulation(MOD_BLOCK);
             }

@@ -170,7 +170,10 @@ where
                     engine.render(&mut stereo, gate);
                 }
 
-                for (o, s) in out.chunks_exact_mut(channels).zip(stereo.chunks_exact(2)) {
+                for (o, s) in out
+                    .chunks_exact_mut(channels)
+                    .zip(stereo.as_chunks::<2>().0)
+                {
                     match channels {
                         1 => o[0] = T::from_sample(0.5 * (s[0] + s[1])),
                         _ => {
@@ -185,7 +188,7 @@ where
 
                 if let Ok(mut sc) = shared.scope.try_lock() {
                     let mut acc = 0.0f32;
-                    for s in stereo.chunks_exact(2) {
+                    for s in stereo.as_chunks::<2>().0 {
                         let p = sc.pos;
                         sc.buf[p] = s[0];
                         sc.buf_r[p] = s[1];
