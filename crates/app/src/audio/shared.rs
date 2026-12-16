@@ -28,7 +28,7 @@ pub struct Shared {
     /// 0: no sleep timer. Otherwise milliseconds since `epoch`.
     sleep_end_ms: AtomicU64,
     scope: Mutex<Scope>,
-    /// The output stream reported an error and may have gone silent.
+    /// The output stream lost its device and has gone silent.
     stream_lost: AtomicBool,
 }
 
@@ -111,7 +111,7 @@ impl Shared {
         }
     }
 
-    /// For the output stream's error callback.
+    /// For the output stream's error callback, when the stream can't go on.
     pub(super) fn mark_stream_lost(&self) {
         self.stream_lost.store(true, Ordering::Relaxed);
     }

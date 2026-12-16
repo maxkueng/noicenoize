@@ -83,9 +83,15 @@ where
     let mut stereo: Vec<f32> = Vec::with_capacity(16384);
     let on_error = {
         let shared = shared.clone();
-        move |e| {
+        move |e: cpal::Error| {
             log::error!("audio stream error: {e}");
-            shared.mark_stream_lost();
+            // Everything else (a late buffer, say) the stream gets over by itself.
+            if matches!(
+                e.kind(),
+                cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated
+            ) {
+                shared.mark_stream_lost();
+            }
         }
     };
 

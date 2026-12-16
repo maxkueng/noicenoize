@@ -118,6 +118,10 @@ cd android
 ./gradlew installDebug            # or straight onto a connected device
 ```
 
+<img src="docs/phone-controls.png" alt="The phone layout with the controls shown" width="270"> <img src="docs/phone-visuals.png" alt="The phone layout with the controls hidden" width="270">
+
+*The phone layout, here in the desktop preview (`noicenoize --touch`). On Android there is no output menu.*
+
 Gradle runs `cargo ndk` itself. The first build compiles everything once per ABI and takes a while. To build for one ABI only, add `-Pnoicenoize.abis=arm64-v8a`.
 
 The app needs Android 8.0 or newer. While sound plays, a foreground service (`PlaybackService`) keeps the app alive in the background and shows a notification with a stop button. The app never asks for audio focus, so other apps' sound and the noise play together and neither pauses the other. Settings are kept in the app's private storage, and exports go to `Android/data/com.maxkueng.noicenoize/files/exports`.
