@@ -16,7 +16,7 @@ jobs:
     needs: ci
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Tag must match Cargo.toml version
         if: github.ref_type == 'tag'
@@ -33,7 +33,7 @@ jobs:
       - name: Checksum
         run: cd dist && sha256sum noicenoize-x86_64.AppImage > noicenoize-x86_64.AppImage.sha256 && cat noicenoize-x86_64.AppImage.sha256
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: noicenoize-appimage
           path: |
