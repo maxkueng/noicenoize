@@ -35,9 +35,10 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
       - name: Clippy
         run: cargo ndk --target arm64-v8a clippy --release --locked --package noicenoize-android -- -D warnings
+      # Gradle 8 can't run on the runner's default JDK 25.
       - name: Build APK
         working-directory: android
-        run: ./gradlew assembleDebug --console=plain
+        run: JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew assembleDebug --console=plain
       - uses: actions/upload-artifact@v7
         with:
           name: noicenoize-debug-apk

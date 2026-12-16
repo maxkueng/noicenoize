@@ -106,7 +106,7 @@ cargo run --release -- --touch    # the phone layout, in a phone-sized window
 
 ## Android
 
-You need the Rust targets, [cargo-ndk](https://github.com/bbqsrc/cargo-ndk), a JDK (17 or newer) and the Android SDK with the NDK version named in `android/gradle/libs.versions.toml`:
+You need the Rust targets, [cargo-ndk](https://github.com/bbqsrc/cargo-ndk), a JDK (17 or 21; Gradle 8 does not run on newer ones) and the Android SDK with the NDK version named in `android/gradle/libs.versions.toml`:
 
 ```sh
 rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
