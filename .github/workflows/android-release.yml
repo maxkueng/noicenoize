@@ -5,7 +5,7 @@ name: Android release
 # it as a release. Running the workflow by hand builds the APK without
 # publishing, to try the signing out.
 #
-# Needs these repository secrets (see the README, "Releases"):
+# Needs these repository secrets (see CONTRIBUTING.md, "Releases"):
 #   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
 #   ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 
