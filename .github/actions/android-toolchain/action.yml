@@ -14,7 +14,8 @@ runs:
       shell: bash
       run: |
         ndk=$(sed -n 's/^ndk = "\(.*\)"/\1/p' android/gradle/libs.versions.toml)
-        yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" > /dev/null
+        # Not `yes |`: steps here run with pipefail, and yes ends on a broken pipe.
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" < <(yes) > /dev/null
         echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
     # Gradle 8 can't run on the runner's default JDK 25.
     - name: JDK 21
