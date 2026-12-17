@@ -117,6 +117,8 @@ You need Android 8.0 or newer. The app is not in an app store; you install the A
 
 To update, install the newer APK the same way; your presets and settings stay. Or from a computer: `adb install -r noicenoize-android-<version>.apk`.
 
+For automatic updates, you can use [Obtainium](https://github.com/ImranR98/Obtainium), an app that installs and updates apps straight from their releases. Add `https://github.com/maxkueng/noicenoize` as an app in it. The Linux releases are in the same list, so if it finds no APK, set its release title filter to `Android`.
+
 On Android 13 and newer the app asks for one permission: showing notifications. It uses it for the notification with the stop button while sound plays. The app has no internet access.
 
 ## Using it
