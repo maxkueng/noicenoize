@@ -12,6 +12,7 @@ A colored-noise generator for Linux and Android. You shape the noise yourself, f
 - [How it works](#how-it-works)
 - [Building from source](#building-from-source)
 - [Contributing](#contributing)
+- [Vibe coded](#vibe-coded)
 
 ## Features
 
@@ -237,3 +238,7 @@ How the code is laid out, the checks a change has to pass and how releases are m
 ## License
 
 MIT, see [LICENSE](LICENSE). Every dependency is under a permissive license (MIT, Apache-2.0, BSD, Zlib, ISC, Unicode-3.0, CC0). The bundled fonts are under OFL-1.1 and the Ubuntu Font Licence. The notices of everything in a build are in `THIRD-PARTY-LICENSES.txt`, which is shipped inside the AppImage and the tarball and attached to each release.
+
+## Vibe coded
+
+NoiceNoize is fully vibe coded. All of the code, the tests and this README were written by an AI coding agent ([Claude Code](https://claude.com/claude-code)); a human said what the app should do, tried it out and decided what stays. Nobody has reviewed the code line by line, so read it with that in mind before you build on it.
