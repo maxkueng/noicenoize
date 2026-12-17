@@ -2058,6 +2058,7 @@ dependencies = [
  "android_logger",
  "jni",
  "log",
+ "ndk-context",
  "noicenoize-core",
  "noicenoize-dsp",
  "serde",

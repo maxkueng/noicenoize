@@ -26,7 +26,7 @@ object Player : NoiseActions, VisualsSource {
 
     fun start(context: Context) {
         this.context = context.applicationContext
-        Native.start(context.filesDir.path)
+        Native.start(this.context, context.filesDir.path)
     }
 
     /**

@@ -1,5 +1,7 @@
 package com.maxkueng.noicenoize
 
+import android.content.Context
+
 /**
  * The native library: the sound, its settings and presets. It is the same
  * Rust code the desktop app runs on. See `crates/android/src/jni.rs`.
@@ -11,9 +13,12 @@ object Native {
         System.loadLibrary("noicenoize_android")
     }
 
-    /** Call first. Settings are kept in [filesDir]. */
+    /**
+     * Call first, and once. [context] is the application's: the sound output
+     * needs it to find its way around Android. Settings are kept in [filesDir].
+     */
     @JvmStatic
-    external fun start(filesDir: String)
+    external fun start(context: Context, filesDir: String)
 
     /**
      * Carries out a request and returns the state of the app, both JSON:

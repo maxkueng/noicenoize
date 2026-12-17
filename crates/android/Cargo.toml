@@ -23,3 +23,4 @@ serde_json.workspace = true
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.15.1"
 jni = "0.22"
+ndk-context = "0.1.1"

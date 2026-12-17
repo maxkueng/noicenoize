@@ -8,9 +8,9 @@
 use crate::bridge::{Bridge, VISUALS_LEN, WATERFALL_LEN};
 use jni::EnvUnowned;
 use jni::errors::ThrowRuntimeExAndDefault;
-use jni::objects::{JClass, JFloatArray, JString};
+use jni::objects::{JClass, JFloatArray, JObject, JString};
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, Once};
 
 struct Native {
     settings_file: Option<PathBuf>,
@@ -35,11 +35,12 @@ impl Native {
     }
 }
 
-/// `Native.start(filesDir)`
+/// `Native.start(context, filesDir)`
 #[unsafe(no_mangle)]
 extern "system" fn Java_com_maxkueng_noicenoize_Native_start<'local>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
+    context: JObject<'local>,
     files_dir: JString<'local>,
 ) {
     android_logger::init_once(
@@ -48,6 +49,19 @@ extern "system" fn Java_com_maxkueng_noicenoize_Native_start<'local>(
             .with_max_level(log::LevelFilter::Info),
     );
     env.with_env(|env| -> jni::errors::Result<()> {
+        // The audio output looks the Java VM and the context up here, and
+        // panics if they are missing. The context is the application's,
+        // which lives as long as the process, so the reference is never
+        // given back.
+        static CONTEXT: Once = Once::new();
+        let vm = env.get_java_vm()?.get_raw();
+        let context = env.new_global_ref(&context)?.into_raw();
+        // SAFETY: both pointers stay valid for the life of the process, and
+        // `Once` keeps this to the single call that ndk_context allows.
+        CONTEXT.call_once(|| unsafe {
+            ndk_context::initialize_android_context(vm.cast(), context.cast());
+        });
+
         let dir = PathBuf::from(files_dir.try_to_string(env)?);
         native().settings_file = Some(dir.join("state.json"));
         Ok(())
