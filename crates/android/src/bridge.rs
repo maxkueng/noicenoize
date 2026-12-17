@@ -3,6 +3,8 @@
 //! function, and all of this testable without a phone.
 
 use noicenoize_core::Session;
+use noicenoize_core::analysis::stereo::{CLOUD, CLOUD_SPAN};
+use noicenoize_core::analysis::waterfall::{ROW_SECS, ROWS};
 use noicenoize_core::analysis::{Analyzer, DB_BOTTOM, DB_TOP, F_MIN, POINTS};
 use noicenoize_core::look;
 use noicenoize_core::presets::{self, Preset};
@@ -16,8 +18,23 @@ use std::time::{Duration, Instant};
 /// slider is one write and not hundreds.
 const SAVE_AFTER: Duration = Duration::from_millis(800);
 
-/// How many curves [`Bridge::spectrum`] writes, each of [`POINTS`] values.
+/// What [`Bridge::visuals`] writes, in this order.
+///
+/// The spectrum: [`SPECTRUM_CURVES`] curves of [`POINTS`] decibel values,
+/// evenly spaced on a logarithmic frequency axis. First what is measured,
+/// then its recent peaks, then what the settings are designed to give.
 pub const SPECTRUM_CURVES: usize = 3;
+/// The stereo meters: level of the left ear and of the right (RMS, 0 to 1),
+/// the correlation between them (+1 mono, 0 fully wide), and a count of the
+/// waterfall's rows that changes whenever [`Bridge::waterfall`] has news.
+pub const METERS: usize = 4;
+/// The stereo cloud: [`CLOUD`] × [`CLOUD`] values of brightness, 0 to 1.
+pub const VISUALS_LEN: usize = SPECTRUM_CURVES * POINTS + METERS + CLOUD * CLOUD;
+/// What [`Bridge::waterfall`] writes: [`ROWS`] rows of [`POINTS`] values of
+/// brightness, 0 to 1, newest row first.
+pub const WATERFALL_LEN: usize = ROWS * POINTS;
+/// The row count wraps here, to stay exact as an `f32`.
+const ROW_COUNT_WRAP: u64 = 1 << 16;
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -63,7 +80,7 @@ struct State<'a> {
     tint: [u8; 3],
     params: &'a Params,
     presets: Vec<PresetEntry<'a>>,
-    /// The axes of the spectrum.
+    /// The axes and sizes of the visuals.
     scale: Scale,
 }
 
@@ -82,7 +99,15 @@ struct Scale {
     f_max: f64,
     db_top: f32,
     db_bottom: f32,
+    /// Values along the frequency axis, of the spectrum and the waterfall.
     points: usize,
+    /// The waterfall's rows, and the seconds each covers.
+    rows: usize,
+    row_secs: f64,
+    /// The stereo cloud is `cloud` values square. Full scale, the circle the
+    /// sound stays in, is `1 / cloud_span` of the way from centre to edge.
+    cloud: usize,
+    cloud_span: f32,
 }
 
 /// A session and what the interface needs around it.
@@ -189,17 +214,19 @@ impl Bridge {
                 db_top: DB_TOP,
                 db_bottom: DB_BOTTOM,
                 points: POINTS,
+                rows: ROWS,
+                row_secs: ROW_SECS,
+                cloud: CLOUD,
+                cloud_span: CLOUD_SPAN,
             },
         }
     }
 
-    /// Measures the sound that is playing and writes its spectrum to `out`:
-    /// [`SPECTRUM_CURVES`] curves of [`POINTS`] decibel values each, evenly
-    /// spaced on a logarithmic frequency axis. First what is measured, then
-    /// its recent peaks, then what the settings are designed to give.
-    /// Call once per frame drawn. Does nothing if `out` is too short.
-    pub fn spectrum(&mut self, out: &mut [f32]) {
-        let Some(out) = out.get_mut(..SPECTRUM_CURVES * POINTS) else {
+    /// Measures the sound that is playing, for one frame of the visuals,
+    /// and writes [`VISUALS_LEN`] values to `out`: see there for which.
+    /// Does nothing if `out` is too short.
+    pub fn visuals(&mut self, out: &mut [f32]) {
+        let Some(out) = out.get_mut(..VISUALS_LEN) else {
             return;
         };
         let session = &self.session;
@@ -208,9 +235,29 @@ impl Bridge {
             &session.settings.params,
             session.sample_rate(),
         );
-        let spectrum = &self.analyzer.spectrum;
-        let curves = [spectrum.smooth(), spectrum.peak(), spectrum.design()];
-        for (to, from) in out.as_chunks_mut::<POINTS>().0.iter_mut().zip(curves) {
+        let analyzer = &mut self.analyzer;
+        let (curves, rest) = out.split_at_mut(SPECTRUM_CURVES * POINTS);
+        let (meters, cloud) = rest.split_at_mut(METERS);
+
+        let spectrum = &analyzer.spectrum;
+        let from = [spectrum.smooth(), spectrum.peak(), spectrum.design()];
+        for (to, from) in curves.as_chunks_mut::<POINTS>().0.iter_mut().zip(from) {
+            to.copy_from_slice(from);
+        }
+        let [left, right] = analyzer.stereo.level();
+        let rows = analyzer.waterfall.row_count() % ROW_COUNT_WRAP;
+        meters.copy_from_slice(&[left, right, analyzer.stereo.correlation(), rows as f32]);
+        cloud.copy_from_slice(&analyzer.stereo.cloud_image());
+    }
+
+    /// Writes the waterfall, [`WATERFALL_LEN`] values, to `out`. It is as of
+    /// the last [`Bridge::visuals`]. Does nothing if `out` is too short.
+    pub fn waterfall(&self, out: &mut [f32]) {
+        let Some(out) = out.get_mut(..WATERFALL_LEN) else {
+            return;
+        };
+        let rows = self.analyzer.waterfall.rows();
+        for (to, from) in out.as_chunks_mut::<POINTS>().0.iter_mut().zip(rows) {
             to.copy_from_slice(from);
         }
     }
@@ -317,14 +364,27 @@ mod tests {
     }
 
     #[test]
-    fn spectrum_fills_three_curves() {
+    fn visuals_fill_their_buffers() {
         let mut bridge = bridge();
-        let mut out = vec![f32::NAN; SPECTRUM_CURVES * POINTS];
-        bridge.spectrum(&mut out);
+        let mut out = vec![f32::NAN; VISUALS_LEN];
+        bridge.visuals(&mut out);
         assert!(out.iter().all(|v| v.is_finite()));
+        // Nothing plays: the design curve is there, the meters are at rest.
+        let design = &out[2 * POINTS..3 * POINTS];
+        assert!(design.iter().any(|&db| db > DB_BOTTOM));
+        assert_eq!(out[3 * POINTS..3 * POINTS + 3], [0.0, 0.0, 0.0]);
 
-        let mut short = vec![f32::NAN; POINTS];
-        bridge.spectrum(&mut short);
+        let mut rows = vec![f32::NAN; WATERFALL_LEN];
+        bridge.waterfall(&mut rows);
+        assert!(rows.iter().all(|v| (0.0..=1.0).contains(v)));
+    }
+
+    #[test]
+    fn short_buffers_are_left_alone() {
+        let mut bridge = bridge();
+        let mut short = vec![f32::NAN; VISUALS_LEN - 1];
+        bridge.visuals(&mut short);
+        bridge.waterfall(&mut short);
         assert!(short.iter().all(|v| v.is_nan()));
     }
 }

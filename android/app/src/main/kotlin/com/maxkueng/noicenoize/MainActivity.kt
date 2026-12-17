@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(state.playing) {
                     if (state.playing) askForNotificationsOnce()
                 }
-                NoiseScreen(state, Player, measureSpectrum = Native::spectrum)
+                NoiseScreen(state, Player, Player)
             }
         }
         // The sleep timer and the notification's stop button change the

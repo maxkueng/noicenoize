@@ -1,19 +1,23 @@
 package com.maxkueng.noicenoize.ui
 
 import android.app.Application
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.maxkueng.noicenoize.NoiseActions
 import com.maxkueng.noicenoize.NoiseState
+import com.maxkueng.noicenoize.VisualsSource
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.sin
 
@@ -47,14 +51,31 @@ class ScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = "$PHONE-night-$DENSITY")
+    fun waterfall() = capture("waterfall") { showVisual(1) }
+
+    @Test
+    @Config(qualifiers = "$PHONE-night-$DENSITY")
+    fun stereoField() = capture("stereo-field") { showVisual(2) }
+
+    @Test
     @Config(qualifiers = "w892dp-h412dp-night-$DENSITY")
     fun landscape() = capture("landscape")
 
+    @Test
+    @Config(qualifiers = "w892dp-h412dp-night-$DENSITY")
+    fun landscapeStereoField() = capture("landscape-stereo-field") { showVisual(2) }
+
+    /** The visuals are the only thing on screen that scrolls by pages. */
+    private fun showVisual(page: Int) {
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(page)
+    }
+
     private fun capture(name: String, before: () -> Unit = {}) {
-        // The spectrum redraws forever, so the clock is stepped by hand.
+        // The visuals redraw forever, so the clock is stepped by hand.
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            NoiseTheme { NoiseScreen(Sample, NoActions, ::brownNoise) }
+            NoiseTheme { NoiseScreen(Sample, NoActions, BrownNoise) }
         }
         compose.mainClock.advanceTimeBy(500)
         before()
@@ -98,15 +119,45 @@ private object NoActions : NoiseActions {
 }
 
 /** Roughly what low-passed brown noise measures as. */
-private fun brownNoise(out: FloatArray) {
-    val points = out.size / 3
-    for (i in 0 until points) {
-        val hz = 10.0 * Math.pow(2000.0, i / (points - 1.0))
+private object BrownNoise : VisualsSource {
+    private val scale = Sample.scale
+
+    /** The level at each point of the frequency axis, in dB. */
+    private fun design(i: Int): Float {
+        val hz = scale.fMin * Math.pow(scale.fMax / scale.fMin, i / (scale.points - 1.0))
         val octavesOver = (ln(hz / 140.0) / ln(2.0)).coerceAtLeast(0.0)
-        val design = (-48.0 - 6.0 * (ln(hz / 20.0) / ln(2.0)).coerceAtLeast(0.0) - 24.0 * octavesOver).toFloat()
-        val wobble = (3.0 * sin(i * 0.9) * sin(i * 0.23)).toFloat()
-        out[i] = design + wobble
-        out[points + i] = design + 4f
-        out[2 * points + i] = design
+        return (-48.0 - 6.0 * (ln(hz / 20.0) / ln(2.0)).coerceAtLeast(0.0) - 24.0 * octavesOver).toFloat()
+    }
+
+    private fun wobble(i: Int, row: Int = 0) = (3.0 * sin(i * 0.9 + row * 1.7) * sin(i * 0.23 + row * 0.6)).toFloat()
+
+    override fun measure(out: FloatArray) {
+        val points = scale.points
+        for (i in 0 until points) {
+            out[i] = design(i) + wobble(i)
+            out[points + i] = design(i) + 4f
+            out[2 * points + i] = design(i)
+        }
+        val meters = 3 * points
+        out[meters] = 0.047f
+        out[meters + 1] = 0.042f
+        out[meters + 2] = -0.01f
+        out[meters + 3] = 1f
+        // Uncorrelated ears: a round cloud.
+        val middle = (scale.cloud - 1) / 2.0
+        for (i in 0 until scale.cloud * scale.cloud) {
+            val (x, y) = (i % scale.cloud - middle) / middle to (i / scale.cloud - middle) / middle
+            val ripple = 0.75 + 0.25 * sin(x * 9 + y * 4) * sin(y * 11 - x * 3)
+            out[meters + 4 + i] = (exp(-(x * x + y * y) * 4.5) * ripple).toFloat()
+        }
+    }
+
+    override fun waterfall(out: FloatArray) {
+        for (row in 0 until scale.rows) {
+            for (i in 0 until scale.points) {
+                val db = design(i) + wobble(i, row)
+                out[row * scale.points + i] = ((db + 130f) / 105f).coerceIn(0f, 1f)
+            }
+        }
     }
 }

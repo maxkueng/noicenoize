@@ -15,7 +15,7 @@ import org.json.JSONObject
  *
  * Only used on the main thread.
  */
-object Player : NoiseActions {
+object Player : NoiseActions, VisualsSource {
 
     /** As of the last request. Compose sees it change. */
     var state by mutableStateOf(NoiseState())
@@ -66,6 +66,10 @@ object Player : NoiseActions {
     override fun deletePreset(name: String) = request("delete_preset") { put("name", name) }
 
     override fun reset() = request("reset")
+
+    override fun measure(out: FloatArray) = Native.visuals(out)
+
+    override fun waterfall(out: FloatArray) = Native.waterfall(out)
 
     private fun request(op: String, fill: JSONObject.() -> Unit = {}) {
         val request = JSONObject().put("op", op).apply(fill)

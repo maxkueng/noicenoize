@@ -22,7 +22,8 @@ class NoiseStateTest {
              "params":{"color":1.0,"lp_on":false,"lp_hz":140.0,"lp_order":4},
              "presets":[{"name":"White","builtin":true,"current":false},
                         {"name":"Mine","builtin":false,"current":true}],
-             "scale":{"f_min":10.0,"f_max":22000.0,"db_top":-20.0,"db_bottom":-160.0,"points":480}}
+             "scale":{"f_min":10.0,"f_max":22000.0,"db_top":-20.0,"db_bottom":-160.0,"points":480,
+                      "rows":300,"row_secs":0.1,"cloud":96,"cloud_span":1.15}}
             """,
         )!!
         assertEquals(true, state.playing)
@@ -35,6 +36,8 @@ class NoiseStateTest {
         assertEquals(false, state.switch("lp_on"))
         assertEquals(NoiseState.Preset("Mine", builtin = false, current = true), state.presets[1])
         assertEquals(22000.0, state.scale.fMax, 0.0)
+        assertEquals(3 * 480 + 4 + 96 * 96, state.scale.visualsLength)
+        assertEquals(300 * 480, state.scale.waterfallLength)
     }
 
     @Test

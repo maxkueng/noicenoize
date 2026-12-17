@@ -56,6 +56,12 @@
     <string name="crackle">Crackle</string>
     <string name="crackle_level">Crackle level</string>
 
-    <!-- Spectrum -->
+    <!-- Visuals -->
     <string name="spectrum">Spectrum of the sound</string>
+    <string name="waterfall">The spectrum over the last %1$d seconds</string>
+    <string name="waterfall_now">now</string>
+    <string name="waterfall_ago">−%1$d s</string>
+    <string name="stereo_field">Stereo field</string>
+    <string name="stereo_mono">mono</string>
+    <string name="stereo_wide">wide</string>
 </resources>

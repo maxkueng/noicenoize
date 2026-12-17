@@ -5,11 +5,10 @@
 //! (and the playback service does too), so the lock is never contended
 //! for long.
 
-use crate::bridge::{Bridge, SPECTRUM_CURVES};
+use crate::bridge::{Bridge, VISUALS_LEN, WATERFALL_LEN};
 use jni::EnvUnowned;
 use jni::errors::ThrowRuntimeExAndDefault;
 use jni::objects::{JClass, JFloatArray, JString};
-use noicenoize_core::analysis::POINTS;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
@@ -71,21 +70,43 @@ extern "system" fn Java_com_maxkueng_noicenoize_Native_call<'local>(
     .resolve::<ThrowRuntimeExAndDefault>()
 }
 
-/// `Native.spectrum(out)`
+/// `Native.visuals(out)`
 #[unsafe(no_mangle)]
-extern "system" fn Java_com_maxkueng_noicenoize_Native_spectrum<'local>(
-    mut env: EnvUnowned<'local>,
+extern "system" fn Java_com_maxkueng_noicenoize_Native_visuals<'local>(
+    env: EnvUnowned<'local>,
     _class: JClass<'local>,
     out: JFloatArray<'local>,
 ) {
+    fill(env, out, VISUALS_LEN, Bridge::visuals)
+}
+
+/// `Native.waterfall(out)`
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_maxkueng_noicenoize_Native_waterfall<'local>(
+    env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    out: JFloatArray<'local>,
+) {
+    fill(env, out, WATERFALL_LEN, |bridge, values| {
+        bridge.waterfall(values)
+    })
+}
+
+/// Has `write` fill the first `len` values of `out`, if it is that long.
+fn fill<'local>(
+    mut env: EnvUnowned<'local>,
+    out: JFloatArray<'local>,
+    len: usize,
+    write: impl FnOnce(&mut Bridge, &mut [f32]),
+) {
     env.with_env(|env| -> jni::errors::Result<()> {
-        let mut curves = [0.0f32; SPECTRUM_CURVES * POINTS];
         // Not `bridge()`: drawing a last frame must not reopen a closed session.
         if let Some(bridge) = native().bridge.as_mut()
-            && out.len(env)? >= curves.len()
+            && out.len(env)? >= len
         {
-            bridge.spectrum(&mut curves);
-            out.set_region(env, 0, &curves)?;
+            let mut values = vec![0.0f32; len];
+            write(bridge, &mut values);
+            out.set_region(env, 0, &values)?;
         }
         Ok(())
     })

@@ -18,6 +18,8 @@ pub struct Waterfall {
     acc: Vec<f32>,
     acc_frames: u32,
     acc_secs: f64,
+    /// Rows added since the start.
+    row_count: u64,
 }
 
 impl Default for Waterfall {
@@ -34,6 +36,7 @@ impl Waterfall {
             acc: vec![0.0; POINTS],
             acc_frames: 0,
             acc_secs: 0.0,
+            row_count: 0,
         }
     }
 
@@ -50,6 +53,7 @@ impl Waterfall {
             pushed = true;
             self.acc_secs -= ROW_SECS;
             self.head = (self.head + ROWS - 1) % ROWS;
+            self.row_count += 1;
             let row = &mut self.rows[self.head * POINTS..(self.head + 1) * POINTS];
             let n = self.acc_frames.max(1) as f32;
             for (px, acc) in row.iter_mut().zip(&self.acc) {
@@ -60,6 +64,12 @@ impl Waterfall {
             self.acc.fill(0.0);
             self.acc_frames = 0;
         }
+    }
+
+    /// How many rows have been added so far. The picture only changes when
+    /// this does.
+    pub fn row_count(&self) -> u64 {
+        self.row_count
     }
 
     /// The rows from newest to oldest, each [`POINTS`] values from 0 to 1.

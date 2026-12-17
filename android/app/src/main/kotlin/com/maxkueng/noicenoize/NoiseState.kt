@@ -30,14 +30,35 @@ data class NoiseState(
         val current: Boolean,
     )
 
-    /** The axes of the spectrum. Frequencies are spaced logarithmically. */
+    /** The axes and sizes of the visuals. Frequencies are spaced logarithmically. */
     data class Scale(
         val fMin: Double = 10.0,
         val fMax: Double = 20000.0,
         val dbTop: Float = -20f,
         val dbBottom: Float = -160f,
+        /** Values along the frequency axis, of the spectrum and the waterfall. */
         val points: Int = 480,
-    )
+        /** The waterfall's rows, and the seconds each covers. */
+        val rows: Int = 300,
+        val rowSecs: Double = 0.1,
+        /**
+         * The stereo cloud is [cloud] values square. Full scale, the circle
+         * the sound stays in, is 1 / [cloudSpan] of the way from centre to edge.
+         */
+        val cloud: Int = 96,
+        val cloudSpan: Float = 1.15f,
+    ) {
+        /** How many values [VisualsSource.measure] writes. */
+        val visualsLength get() = SPECTRUM_CURVES * points + METERS + cloud * cloud
+
+        /** How many values [VisualsSource.waterfall] writes. */
+        val waterfallLength get() = rows * points
+
+        companion object {
+            const val SPECTRUM_CURVES = 3
+            const val METERS = 4
+        }
+    }
 
     fun number(key: String): Double = numbers[key] ?: 0.0
 
@@ -86,6 +107,10 @@ data class NoiseState(
                     dbTop = scale.getDouble("db_top").toFloat(),
                     dbBottom = scale.getDouble("db_bottom").toFloat(),
                     points = scale.getInt("points"),
+                    rows = scale.getInt("rows"),
+                    rowSecs = scale.getDouble("row_secs"),
+                    cloud = scale.getInt("cloud"),
+                    cloudSpan = scale.getDouble("cloud_span").toFloat(),
                 ),
             )
         }
@@ -114,4 +139,31 @@ interface NoiseActions {
 
     /** Back to the sound the app came with. */
     fun reset()
+}
+
+/**
+ * Where the visuals get what they show. [Player] is the real one. The
+ * layouts are those of `crates/android/src/bridge.rs`.
+ */
+interface VisualsSource {
+    /**
+     * Measures the sound for one frame and writes [NoiseState.Scale.visualsLength]
+     * values to [out]:
+     * - the spectrum, three curves of [NoiseState.Scale.points] decibel
+     *   values: what is measured, its recent peaks, and what the settings
+     *   are designed to give;
+     * - the level of the left ear and of the right (RMS, 0 to 1), the
+     *   correlation between them (+1 mono, 0 fully wide), and a number that
+     *   changes whenever [waterfall] has something new;
+     * - the stereo cloud, [NoiseState.Scale.cloud] squared values of
+     *   brightness from 0 to 1.
+     */
+    fun measure(out: FloatArray)
+
+    /**
+     * Writes the recent history of the spectrum to [out]:
+     * [NoiseState.Scale.rows] rows of [NoiseState.Scale.points] values of
+     * brightness from 0 to 1, newest row first.
+     */
+    fun waterfall(out: FloatArray)
 }

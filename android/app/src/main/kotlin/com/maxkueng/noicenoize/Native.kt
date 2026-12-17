@@ -24,12 +24,15 @@ object Native {
     external fun call(request: String): String
 
     /**
-     * Measures the sound for one frame of the spectrum and writes three
-     * curves of [NoiseState.Scale.points] decibel values to [out]: what is
-     * measured, its recent peaks, and what the settings are designed to give.
+     * Measures the sound for one frame of the visuals and writes the result
+     * to [out]: see [VisualsSource.measure].
      */
     @JvmStatic
-    external fun spectrum(out: FloatArray)
+    external fun visuals(out: FloatArray)
+
+    /** Writes the waterfall to [out]: see [VisualsSource.waterfall]. */
+    @JvmStatic
+    external fun waterfall(out: FloatArray)
 
     /** Sound is playing. False once the user stops it or the sleep timer runs out. */
     @JvmStatic

@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.maxkueng.noicenoize.NoiseActions
 import com.maxkueng.noicenoize.NoiseState
 import com.maxkueng.noicenoize.R
+import com.maxkueng.noicenoize.VisualsSource
 
 /** The preset [NoiseActions.reset] goes back to. */
 private const val DEFAULT_PRESET = "Super Deep Red"
@@ -43,7 +44,7 @@ private const val DEFAULT_PRESET = "Super Deep Red"
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NoiseScreen(state: NoiseState, actions: NoiseActions, measureSpectrum: (FloatArray) -> Unit) {
+fun NoiseScreen(state: NoiseState, actions: NoiseActions, visuals: VisualsSource) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -68,8 +69,8 @@ fun NoiseScreen(state: NoiseState, actions: NoiseActions, measureSpectrum: (Floa
         bottomBar = { Transport(state, actions) },
     ) { padding ->
         BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
-            val spectrum = @Composable { modifier: Modifier ->
-                Spectrum(state, measureSpectrum, modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            val visualsPane = @Composable { modifier: Modifier ->
+                Visuals(state, visuals, modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
             }
             val controls = @Composable { modifier: Modifier ->
                 Column(modifier.verticalScroll(rememberScrollState())) {
@@ -77,17 +78,17 @@ fun NoiseScreen(state: NoiseState, actions: NoiseActions, measureSpectrum: (Floa
                     Controls(state, actions)
                 }
             }
-            // The spectrum stays put while the controls scroll: above them
+            // The visuals stay put while the controls scroll: above them
             // on a phone held upright, beside them where there is the width.
-            val spectrumHeight = if (maxHeight < 560.dp) 132.dp else 188.dp
+            val visualsHeight = if (maxHeight < 560.dp) 156.dp else 212.dp
             if (maxWidth < 600.dp) {
                 Column {
-                    spectrum(Modifier.fillMaxWidth().height(spectrumHeight))
+                    visualsPane(Modifier.fillMaxWidth().height(visualsHeight))
                     controls(Modifier.weight(1f))
                 }
             } else {
                 Row {
-                    spectrum(Modifier.weight(1f).fillMaxHeight())
+                    visualsPane(Modifier.weight(1f).fillMaxHeight())
                     controls(Modifier.weight(1f))
                 }
             }

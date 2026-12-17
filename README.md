@@ -54,7 +54,7 @@ To build the AppImage yourself (needs Docker; builds inside Debian 11 so the res
 
 ### Android
 
-There is no release for Android yet. You can build a debug APK yourself, see [Android](#android-1) below. It is an early build with its own, native interface. It keeps playing in the background and with the screen off, and mixes with whatever other apps are playing. Not there yet on Android: the waterfall and stereo views, the color options and WAV export.
+There is no release for Android yet. You can build a debug APK yourself, see [Android](#android-1) below. It is an early build with its own, native interface. It keeps playing in the background and with the screen off, and mixes with whatever other apps are playing. Not there yet on Android: the color options for the visuals and WAV export.
 
 ## Usage
 
@@ -119,7 +119,9 @@ cd android
 
 <img src="docs/android-dark.png" alt="The Android app in dark mode" width="270"> <img src="docs/android-light.png" alt="The Android app in light mode" width="270">
 
-*The Android app, dark and light. On Android 12 and newer it takes its colors from your wallpaper. These pictures are drawn by `ScreenshotTest` with a made-up spectrum: `./gradlew testDebugUnitTest` puts them in `app/build/screenshots`.*
+<img src="docs/android-waterfall.png" alt="The waterfall on Android" width="270"> <img src="docs/android-stereo.png" alt="The stereo field on Android" width="270">
+
+*The Android app, dark and light, and the other two visuals: swipe the spectrum sideways to get to them. On Android 12 and newer it takes its colors from your wallpaper. These pictures are drawn by `ScreenshotTest` with a made-up spectrum: `./gradlew testDebugUnitTest` puts them in `app/build/screenshots`.*
 
 Gradle runs `cargo ndk` itself. The first build compiles everything once per ABI and takes a while. To build for one ABI only, add `-Pnoicenoize.abis=arm64-v8a`.
 
