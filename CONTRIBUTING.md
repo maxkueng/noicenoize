@@ -19,44 +19,18 @@ An interface drives a `Session` (`crates/core/src/session.rs`): it edits the ses
 
 Built with [cpal](https://github.com/RustAudio/cpal) for audio, [egui](https://github.com/emilk/egui) for the desktop interface and [Jetpack Compose](https://developer.android.com/compose) for the Android one.
 
-## Building the Linux program
+## Building and testing
 
-You need a current Rust, a C compiler and the ALSA headers; the README's [Cargo](README.md#cargo) section has the packages per distro.
+The README's [Building from source](README.md#building-from-source) has what you need installed and the build commands for both platforms. On top of that:
 
 ```sh
-cargo run --release -p noicenoize             # build and start it
-cargo install --path crates/desktop           # or install it from the checkout
 cargo test --workspace                        # all the Rust, including the Android bridge
+(cd android && ./gradlew testDebugUnitTest)   # the Kotlin side, without a phone
 ```
 
-To build the release files yourself (needs Docker; builds inside Debian 11 so the result runs on older distros):
+To regenerate the desktop screenshot, run `NOICENOIZE_SCREENSHOT=docs/screenshot.png noicenoize --play`. It plays for 35 seconds, saves the window and quits. The Android pictures in the README are drawn by `ScreenshotTest` with a made-up spectrum: `./gradlew testDebugUnitTest` puts them in `app/build/screenshots`.
 
-```sh
-./packaging/linux/build.sh   # → dist/noicenoize-x86_64.AppImage, dist/noicenoize-x86_64-linux.tar.gz
-```
-
-To regenerate the desktop screenshot, run `NOICENOIZE_SCREENSHOT=docs/screenshot.png noicenoize --play`. It plays for 35 seconds, saves the window and quits.
-
-## Building the Android app
-
-You need the Rust targets, [cargo-ndk](https://github.com/bbqsrc/cargo-ndk), a JDK (17 or 21; Gradle 8 does not run on newer ones) and the Android SDK with the NDK version named in `android/gradle/libs.versions.toml`:
-
-```sh
-rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-cargo install cargo-ndk
-sdkmanager "ndk;28.2.13676358"    # ANDROID_HOME must point at the SDK
-
-cd android
-./gradlew assembleDebug           # → app/build/outputs/apk/debug/app-debug.apk
-./gradlew installDebug            # or straight onto a connected device
-./gradlew testDebugUnitTest       # the Kotlin side, without a phone
-```
-
-Gradle runs `cargo ndk` itself. The first build compiles everything once per ABI and takes a while. To build for one ABI only, add `-Pnoicenoize.abis=arm64-v8a`.
-
-The Android pictures in the README are drawn by `ScreenshotTest` with a made-up spectrum: `./gradlew testDebugUnitTest` puts them in `app/build/screenshots`.
-
-While sound plays, a foreground service (`PlaybackService`) keeps the app alive in the background. The sound belongs to the app's process, not to its screen. The app asks for audio focus only while *Quieten other apps* is on. Settings are kept in the app's private storage.
+While sound plays on Android, a foreground service (`PlaybackService`) keeps the app alive in the background. The sound belongs to the app's process, not to its screen. The app asks for audio focus only while *Quieten other apps* is on. Settings are kept in the app's private storage.
 
 ## Before pushing
 

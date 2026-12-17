@@ -9,7 +9,7 @@ A colored-noise generator for Linux and Android. You shape the noise yourself, f
 - [Install on Android](#install-on-android)
 - [Using it](#using-it)
 - [How it works](#how-it-works)
-- [Development](#development)
+- [Building from source](#building-from-source)
 
 ## Features
 
@@ -167,9 +167,49 @@ The signal chain, in order:
 
 Everything runs in f64. The normalisation gain comes from integrating the chain's frequency response, so every color hits the same RMS level without any runtime level tracking. Tests check the color slopes against theory and the measured loudness against the target.
 
-## Development
+## Building from source
 
-To build NoiceNoize from a checkout, work on it or release it, see [CONTRIBUTING.md](CONTRIBUTING.md).
+Get the code first:
+
+```sh
+git clone https://github.com/maxkueng/noicenoize
+cd noicenoize
+```
+
+### Linux
+
+You need a current Rust, a C compiler and the ALSA headers; [Cargo](#cargo) above lists the packages per distro.
+
+```sh
+cargo run --release -p noicenoize       # build and start it
+cargo install --path crates/desktop     # or install it as ~/.cargo/bin/noicenoize
+```
+
+To build the AppImage and the tarball as they are released (needs Docker; builds inside Debian 11 so the result runs on older distros):
+
+```sh
+./packaging/linux/build.sh   # → dist/noicenoize-x86_64.AppImage, dist/noicenoize-x86_64-linux.tar.gz
+```
+
+### Android
+
+You need Rust with the Android targets, [cargo-ndk](https://github.com/bbqsrc/cargo-ndk), a JDK (17 or 21; Gradle 8 does not run on newer ones) and the Android SDK with the NDK version named in `android/gradle/libs.versions.toml`:
+
+```sh
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+cargo install cargo-ndk
+sdkmanager "ndk;28.2.13676358"    # ANDROID_HOME must point at the SDK
+
+cd android
+./gradlew assembleDebug           # → app/build/outputs/apk/debug/app-debug.apk
+./gradlew installDebug            # or straight onto a connected device
+```
+
+Gradle runs `cargo ndk` itself. The first build compiles everything once per ABI and takes a while. To build for one ABI only, add `-Pnoicenoize.abis=arm64-v8a`.
+
+### Contributing
+
+The code layout, the checks CI runs and how releases are made are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
