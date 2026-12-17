@@ -1,0 +1,95 @@
+name: Android release
+
+# The Android app has its own version (android/gradle.properties) and its
+# own tags: android-v1.2.3. Pushing one builds the signed APK and publishes
+# it as a release. Running the workflow by hand builds the APK without
+# publishing, to try the signing out.
+#
+# Needs these repository secrets (see the README, "Releases"):
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+#   ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+
+on:
+  push:
+    tags: ["android-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  apk:
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version
+        id: version
+        run: |
+          version=$(sed -n 's/^noicenoize.version=//p' android/gradle.properties)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "android-v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $version in android/gradle.properties"
+            exit 1
+          fi
+          echo "apk=noicenoize-android-$version.apk" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::the ANDROID_KEYSTORE_BASE64 secret is not set, so the APK can't be signed"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+
+      - uses: ./.github/actions/android-toolchain
+
+      - name: Build APK
+        working-directory: android
+        env:
+          NOICENOIZE_KEYSTORE: ${{ runner.temp }}/release.jks
+          NOICENOIZE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          NOICENOIZE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          NOICENOIZE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --console=plain
+
+      - name: Check signature, collect files
+        env:
+          APK: ${{ steps.version.outputs.apk }}
+        run: |
+          mkdir dist
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/$APK"
+          build_tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$build_tools/apksigner" verify --print-certs "dist/$APK"
+          python3 packaging/third-party-licenses.py dist/THIRD-PARTY-LICENSES.txt noicenoize-android
+          cd dist && sha256sum "$APK" > "$APK.sha256" && cat "$APK.sha256"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: noicenoize-android-apk
+          path: dist
+
+      # Not marked as the latest release: that stays the desktop one, which
+      # the README's download link points at.
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK: ${{ steps.version.outputs.apk }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/$APK" "dist/$APK.sha256" dist/THIRD-PARTY-LICENSES.txt LICENSE \
+            --title "NoiceNoize for Android $VERSION" \
+            --generate-notes \
+            --latest=false
+
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"

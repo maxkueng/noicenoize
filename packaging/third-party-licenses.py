@@ -1,15 +1,32 @@
 #!/usr/bin/env python3
-"""Writes the license notices of every crate that ends up in the desktop
-binary, for distribution next to it. Usage: third-party-licenses.py OUT"""
+"""Writes the license notices of every crate that ends up in a binary, for
+distribution next to it.
+
+Usage: third-party-licenses.py OUT [PACKAGE]
+
+PACKAGE is `noicenoize` (the desktop program, the default) or
+`noicenoize-android` (the Android app's native library)."""
 import json
 import pathlib
 import re
 import subprocess
 import sys
 
-# The package and platform of the binary that is distributed.
-PACKAGE = "noicenoize"
-PLATFORM = "x86_64-unknown-linux-gnu"
+# The binaries that are distributed: the platform each is built for, and
+# what else there is to say about what it contains.
+BINARIES = {
+    "noicenoize": (
+        "x86_64-unknown-linux-gnu",
+        "libasound (ALSA, LGPL-2.1) is linked dynamically from the host system\n"
+        "and is not distributed with NoiceNoize.\n",
+    ),
+    "noicenoize-android": (
+        "aarch64-linux-android",
+        "The Android app also contains the AndroidX and Kotlin libraries, which\n"
+        "are licensed under the Apache License 2.0:\n"
+        "https://www.apache.org/licenses/LICENSE-2.0\n",
+    ),
+}
 
 NAME = re.compile(r"(licen[cs]e|copying|notice|copyright|^ofl|^ufl)", re.I)
 TEXT_SUFFIXES = {"", ".txt", ".md", ".mit", ".apache", ".apache2", ".bsd", ".zlib"}
@@ -29,17 +46,18 @@ def license_files(root: pathlib.Path):
     return found
 
 
-def main(out: str):
+def main(out: str, package: str = "noicenoize"):
+    platform, also = BINARIES[package]
     meta = json.loads(
         subprocess.check_output(
             ["cargo", "metadata", "--format-version", "1", "--locked",
-             "--filter-platform", PLATFORM]
+             "--filter-platform", platform]
         )
     )
     packages = {p["id"]: p for p in meta["packages"]}
     deps = {n["id"]: n["dependencies"] for n in meta["resolve"]["nodes"]}
     ours = set(meta["workspace_members"])
-    root = next(i for i in ours if packages[i]["name"] == PACKAGE)
+    root = next(i for i in ours if packages[i]["name"] == package)
 
     # Everything the binary's package depends on, directly or not.
     reached, todo = set(), [root]
@@ -54,11 +72,10 @@ def main(out: str):
     )
 
     parts = [
-        "noicenoize is MIT licensed. It is built from the Rust crates below,\n"
+        "NoiceNoize is MIT licensed. It is built from the Rust crates below,\n"
         "whose license notices are reproduced here as their licenses require.\n"
-        "Where a crate offers a choice of licenses (\"A OR B\"), noicenoize uses\n"
-        "it under a permissive option. libasound (ALSA, LGPL-2.1) is linked\n"
-        "dynamically from the host system and is not distributed with noicenoize.\n"
+        "Where a crate offers a choice of licenses (\"A OR B\"), NoiceNoize uses\n"
+        "it under a permissive option.\n\n" + also
     ]
     first_seen = {}
     for p in used:
@@ -88,4 +105,4 @@ def main(out: str):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:3])

@@ -1,8 +1,8 @@
-# noicenoize
+# NoiceNoize
 
-A colored-noise generator for Linux, with an Android version in the works. You shape the noise yourself, from white to pink to brown to the deepest red, and watch what you're hearing in real time.
+A colored-noise generator for Linux and Android. You shape the noise yourself, from white to pink to brown to the deepest red, and watch what you're hearing in real time.
 
-![noicenoize playing the Ocean preset](docs/screenshot.png)
+![NoiceNoize playing the Ocean preset](docs/screenshot.png)
 
 ## Features
 
@@ -34,9 +34,23 @@ chmod +x noicenoize-x86_64.AppImage
 
 Each release also has a `.sha256` file for checking the download. It runs on x86_64 distros with glibc 2.30 or newer: Ubuntu 20.04+, Debian 11+, Fedora 32+. If it doesn't start, install `libfuse2`, or run it with `--appimage-extract-and-run`.
 
+### Tarball
+
+The same release has `noicenoize-x86_64-linux.tar.gz`: the plain program with its desktop entry and icon, laid out to unpack into a prefix. It is the same build as the AppImage, without the bundled libraries, so it needs the usual desktop ones from your system (ALSA, and X11 or Wayland with OpenGL or Vulkan).
+
+```sh
+tar -xzf noicenoize-x86_64-linux.tar.gz -C ~/.local    # → ~/.local/bin/noicenoize
+```
+
 ### From source
 
 You need Rust (edition 2024) and the ALSA headers (`alsa-lib` on Arch, `libasound2-dev` on Debian/Ubuntu).
+
+```sh
+cargo install --git https://github.com/maxkueng/noicenoize noicenoize
+```
+
+That builds the latest code and puts `noicenoize` in `~/.cargo/bin`. From a checkout, the same with the desktop entry and icon:
 
 ```sh
 cargo install --path crates/desktop
@@ -46,15 +60,15 @@ install -Dm644 packaging/linux/noicenoize.svg ~/.local/share/icons/hicolor/scala
 
 The desktop entry runs `noicenoize`, so `~/.cargo/bin` has to be on the `PATH` your desktop session uses. Otherwise, put the full path in its `Exec=` line.
 
-To build the AppImage yourself (needs Docker; builds inside Debian 11 so the result runs on older distros):
+To build the AppImage and the tarball yourself (needs Docker; builds inside Debian 11 so the result runs on older distros):
 
 ```sh
-./packaging/linux/build-appimage.sh   # → dist/noicenoize-x86_64.AppImage
+./packaging/linux/build.sh   # → dist/noicenoize-x86_64.AppImage, dist/noicenoize-x86_64-linux.tar.gz
 ```
 
 ### Android
 
-There is no release for Android yet. You can build a debug APK yourself, see [Android](#android-1) below. It is an early build with its own, native interface. It keeps playing in the background and with the screen off, and mixes with whatever other apps are playing. Not there yet on Android: the color options for the visuals and WAV export.
+Download `noicenoize-android-<version>.apk` from the newest *NoiceNoize for Android* entry on the [releases page](https://github.com/maxkueng/noicenoize/releases) and open it on the phone; Android asks once whether your browser may install apps. It needs Android 8.0 or newer. To build it yourself, see [Android](#android-1) below. It is an early version with its own, native interface. It keeps playing in the background and with the screen off, and mixes with whatever other apps are playing. Not there yet on Android: the color options for the visuals and WAV export.
 
 ## Usage
 
@@ -94,7 +108,7 @@ A Cargo workspace. The sound and everything around it is shared; each platform h
 | `crates/desktop` | The Linux program. Its interface is [egui](https://github.com/emilk/egui). |
 | `crates/android` | The Android native library: `crates/core`, with the requests the Kotlin side can make of it. |
 | `android/` | The Android app. Its interface is Kotlin with Jetpack Compose and Material 3. |
-| `packaging/` | The AppImage build and the license notices. |
+| `packaging/` | The Linux release build (AppImage and tarball) and the license notices. |
 
 An interface drives a `Session` (`crates/core/src/session.rs`): it edits the session's settings, and the session sees to the sound, the presets and saving. On Android the Kotlin side does this through JSON requests (`crates/android/src/bridge.rs`), each answered with the state to show.
 
@@ -133,12 +147,39 @@ To regenerate the desktop screenshot, run `NOICENOIZE_SCREENSHOT=docs/screenshot
 
 ## Releases
 
-Pushing a `v*` tag that matches the version in the root `Cargo.toml` makes GitHub Actions run the tests, build the AppImage and publish a release with the AppImage, its checksum and the license notices:
+The desktop program and the Android app are versioned and released separately.
+
+**Linux.** Pushing a `v*` tag that matches the version in the root `Cargo.toml` makes GitHub Actions run the tests, build the AppImage and the tarball, and publish a release with both, their checksums and the license notices:
 
 ```sh
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
+**Android.** Pushing an `android-v*` tag that matches `noicenoize.version` in `android/gradle.properties` runs the tests, builds a signed release APK and publishes it as its own release. It is not marked as the latest release, so the `releases/latest` link above keeps pointing at the desktop one.
+
+```sh
+git tag android-v0.1.0 && git push origin android-v0.1.0
+```
+
+The APK has to be signed with the same key every time, or phones refuse to update the app. Make the key once and keep a copy somewhere safe; if it is lost, nobody can update without uninstalling first:
+
+```sh
+keytool -genkeypair -v -keystore noicenoize-release.jks -alias noicenoize \
+  -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 noicenoize-release.jks    # → the value of ANDROID_KEYSTORE_BASE64
+```
+
+Then add four secrets under the repository's *Settings → Secrets and variables → Actions*:
+
+| | |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | The keystore file, base64-encoded |
+| `ANDROID_KEYSTORE_PASSWORD` | The keystore's password |
+| `ANDROID_KEY_ALIAS` | The key's alias (`noicenoize` above) |
+| `ANDROID_KEY_PASSWORD` | The key's password |
+
+To make the same signed build by hand, set `NOICENOIZE_KEYSTORE` (the path of the keystore), `NOICENOIZE_KEYSTORE_PASSWORD`, `NOICENOIZE_KEY_ALIAS` and `NOICENOIZE_KEY_PASSWORD` and run `./gradlew assembleRelease`. Without them the release APK comes out unsigned.
+
 ## License
 
-MIT, see [LICENSE](LICENSE). Every dependency is under a permissive license (MIT, Apache-2.0, BSD, Zlib, ISC, Unicode-3.0, CC0). The bundled fonts are under OFL-1.1 and the Ubuntu Font Licence. `packaging/third-party-licenses.py` collects the notices of everything in the Linux build into `THIRD-PARTY-LICENSES.txt`, which is shipped inside the AppImage and attached to each release.
+MIT, see [LICENSE](LICENSE). Every dependency is under a permissive license (MIT, Apache-2.0, BSD, Zlib, ISC, Unicode-3.0, CC0). The bundled fonts are under OFL-1.1 and the Ubuntu Font Licence. `packaging/third-party-licenses.py` collects the notices of everything in a build into `THIRD-PARTY-LICENSES.txt`, which is shipped inside the AppImage and the tarball and attached to each release.

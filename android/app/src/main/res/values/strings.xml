@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">noicenoize</string>
+    <string name="app_name" translatable="false">NoiceNoize</string>
 
     <!-- Playback and its notification -->
     <string name="play">Play</string>
