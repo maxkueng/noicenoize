@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">noicenoize</string>
+
+    <!-- Playback and its notification -->
+    <string name="play">Play</string>
+    <string name="stop">Stop</string>
+    <string name="volume">Volume</string>
+    <string name="playback_channel">Playback</string>
+    <string name="playback_title">Playing noise</string>
+    <string name="no_audio">No sound output: %1$s</string>
+
+    <!-- Sleep timer -->
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="sleep_off">Off</string>
+    <string name="sleep_minutes">%1$d min</string>
+    <string name="sleep_hours">%1$d h</string>
+
+    <!-- Presets -->
+    <string name="presets">Presets</string>
+    <string name="preset_save">Save as…</string>
+    <string name="preset_save_title">Save preset</string>
+    <string name="preset_name">Name</string>
+    <string name="preset_delete">Delete</string>
+    <string name="preset_delete_title">Delete “%1$s”?</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="more">More</string>
+    <string name="reset">Reset to %1$s</string>
+    <string name="quieten_others">Quieten other apps</string>
+
+    <!-- The sound -->
+    <string name="color">Color</string>
+    <string name="slope">Slope · %1$s</string>
+    <string name="slope_per_octave">%1$s dB/octave</string>
+    <string name="slope_floor">Slope starts at</string>
+    <string name="filters">Filters</string>
+    <string name="high_pass">High-pass</string>
+    <string name="low_pass">Low-pass</string>
+    <string name="cutoff">Cutoff</string>
+    <string name="steepness">%1$d dB/oct</string>
+    <string name="eq">EQ</string>
+    <string name="low_shelf">Low shelf</string>
+    <string name="low_freq">Low frequency</string>
+    <string name="mid_peak">Mid peak</string>
+    <string name="mid_freq">Mid frequency</string>
+    <string name="mid_q">Mid Q</string>
+    <string name="high_shelf">High shelf</string>
+    <string name="high_freq">High frequency</string>
+    <string name="flatten">Flatten</string>
+    <string name="motion">Space &amp; motion</string>
+    <string name="stereo_width">Stereo width</string>
+    <string name="waves_depth">Waves depth</string>
+    <string name="wave_period">Wave period</string>
+    <string name="cutoff_drift">Cutoff drift</string>
+    <string name="drift_speed">Drift speed</string>
+    <string name="crackle">Crackle</string>
+    <string name="crackle_level">Crackle level</string>
+
+    <!-- Visuals -->
+    <string name="spectrum">Spectrum of the sound</string>
+    <string name="waterfall">The spectrum over the last %1$d seconds</string>
+    <string name="waterfall_now">now</string>
+    <string name="waterfall_ago">−%1$d s</string>
+    <string name="stereo_field">Stereo field</string>
+    <string name="stereo_mono">mono</string>
+    <string name="stereo_wide">wide</string>
+</resources>

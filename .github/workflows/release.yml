@@ -28,7 +28,7 @@ jobs:
           fi
 
       - name: Build AppImage
-        run: ./packaging/build-appimage.sh
+        run: ./packaging/linux/build-appimage.sh
 
       - name: Checksum
         run: cd dist && sha256sum noicenoize-x86_64.AppImage > noicenoize-x86_64.AppImage.sha256 && cat noicenoize-x86_64.AppImage.sha256

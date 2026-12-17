@@ -1,6 +1,6 @@
 # noicenoize
 
-A colored-noise generator for Linux. You shape the noise yourself, from white to pink to brown to the deepest red, and watch what you're hearing in real time.
+A colored-noise generator for Linux, with an Android version in the works. You shape the noise yourself, from white to pink to brown to the deepest red, and watch what you're hearing in real time.
 
 ![noicenoize playing the Ocean preset](docs/screenshot.png)
 
@@ -39,17 +39,22 @@ Each release also has a `.sha256` file for checking the download. It runs on x86
 You need Rust (edition 2024) and the ALSA headers (`alsa-lib` on Arch, `libasound2-dev` on Debian/Ubuntu).
 
 ```sh
-cargo install --path .
-install -Dm644 noicenoize.desktop ~/.local/share/applications/noicenoize.desktop
+cargo install --path crates/desktop
+install -Dm644 packaging/linux/noicenoize.desktop ~/.local/share/applications/noicenoize.desktop
+install -Dm644 packaging/linux/noicenoize.svg ~/.local/share/icons/hicolor/scalable/apps/noicenoize.svg
 ```
 
-`noicenoize.desktop` runs `noicenoize`, so `~/.cargo/bin` has to be on the `PATH` your desktop session uses. Otherwise, put the full path in its `Exec=` line.
+The desktop entry runs `noicenoize`, so `~/.cargo/bin` has to be on the `PATH` your desktop session uses. Otherwise, put the full path in its `Exec=` line.
 
 To build the AppImage yourself (needs Docker; builds inside Debian 11 so the result runs on older distros):
 
 ```sh
-./packaging/build-appimage.sh   # → dist/noicenoize-x86_64.AppImage
+./packaging/linux/build-appimage.sh   # → dist/noicenoize-x86_64.AppImage
 ```
+
+### Android
+
+There is no release for Android yet. You can build a debug APK yourself, see [Android](#android-1) below. It is an early build with its own, native interface. It keeps playing in the background and with the screen off, and mixes with whatever other apps are playing. Not there yet on Android: the color options for the visuals and WAV export.
 
 ## Usage
 
@@ -78,13 +83,57 @@ The signal chain, in order:
 
 Everything runs in f64. The normalisation gain comes from integrating the chain's frequency response, so every color hits the same RMS level without any runtime level tracking. Tests check the color slopes against theory and the measured loudness against the target.
 
-Built with [cpal](https://github.com/RustAudio/cpal) for audio and [egui](https://github.com/emilk/egui) for the interface.
+## Code layout
 
-To regenerate the screenshot, run `NOICENOIZE_SCREENSHOT=docs/screenshot.png noicenoize --play`. It plays for 35 seconds, saves the window and quits.
+A Cargo workspace. The sound and everything around it is shared; each platform has its own interface on top, built with what is native there:
+
+| | |
+|---|---|
+| `crates/dsp` | The signal chain. Plain math: no audio devices, files or interface. |
+| `crates/core` | The app without an interface: audio output, presets, settings, WAV export, and the analysis behind the visuals. |
+| `crates/desktop` | The Linux program. Its interface is [egui](https://github.com/emilk/egui). |
+| `crates/android` | The Android native library: `crates/core`, with the requests the Kotlin side can make of it. |
+| `android/` | The Android app. Its interface is Kotlin with Jetpack Compose and Material 3. |
+| `packaging/` | The AppImage build and the license notices. |
+
+An interface drives a `Session` (`crates/core/src/session.rs`): it edits the session's settings, and the session sees to the sound, the presets and saving. On Android the Kotlin side does this through JSON requests (`crates/android/src/bridge.rs`), each answered with the state to show.
+
+```sh
+cargo test --workspace                        # all the Rust, including the Android bridge
+(cd android && ./gradlew testDebugUnitTest)   # the Kotlin side, without a phone
+```
+
+## Android
+
+You need the Rust targets, [cargo-ndk](https://github.com/bbqsrc/cargo-ndk), a JDK (17 or 21; Gradle 8 does not run on newer ones) and the Android SDK with the NDK version named in `android/gradle/libs.versions.toml`:
+
+```sh
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+cargo install cargo-ndk
+sdkmanager "ndk;28.2.13676358"    # ANDROID_HOME must point at the SDK
+
+cd android
+./gradlew assembleDebug           # → app/build/outputs/apk/debug/app-debug.apk
+./gradlew installDebug            # or straight onto a connected device
+```
+
+<img src="docs/android-dark.png" alt="The Android app in dark mode" width="270"> <img src="docs/android-light.png" alt="The Android app in light mode" width="270">
+
+<img src="docs/android-waterfall.png" alt="The waterfall on Android" width="270"> <img src="docs/android-stereo.png" alt="The stereo field on Android" width="270">
+
+*The Android app, dark and light, and the other two visuals: swipe the spectrum sideways to get to them. On Android 12 and newer it takes its colors from your wallpaper. These pictures are drawn by `ScreenshotTest` with a made-up spectrum: `./gradlew testDebugUnitTest` puts them in `app/build/screenshots`.*
+
+Gradle runs `cargo ndk` itself. The first build compiles everything once per ABI and takes a while. To build for one ABI only, add `-Pnoicenoize.abis=arm64-v8a`.
+
+The app needs Android 8.0 or newer. While sound plays, a foreground service (`PlaybackService`) keeps the app alive in the background and shows a notification with a stop button. The app never asks for audio focus, so other apps' sound and the noise play together and neither pauses the other. If the other app is too loud next to the noise, turn on *Quieten other apps* in the menu: the app then asks Android to turn the others down while it plays, as it does for a navigation voice. How much is up to Android, and an app that starts playing afterwards gets its full volume back, so start the noise last. The sound belongs to the app's process, not to its screen, so closing the app from the recent apps doesn't stop it: the notification does. Unplugging headphones stops it too. Settings are kept in the app's private storage.
+
+Built with [cpal](https://github.com/RustAudio/cpal) for audio, [egui](https://github.com/emilk/egui) for the desktop interface and [Jetpack Compose](https://developer.android.com/compose) for the Android one.
+
+To regenerate the desktop screenshot, run `NOICENOIZE_SCREENSHOT=docs/screenshot.png noicenoize --play`. It plays for 35 seconds, saves the window and quits.
 
 ## Releases
 
-Pushing a `v*` tag that matches the version in `Cargo.toml` makes GitHub Actions run the tests, build the AppImage and publish a release with the AppImage, its checksum and the license notices:
+Pushing a `v*` tag that matches the version in the root `Cargo.toml` makes GitHub Actions run the tests, build the AppImage and publish a release with the AppImage, its checksum and the license notices:
 
 ```sh
 git tag v0.1.0 && git push origin v0.1.0
@@ -92,4 +141,4 @@ git tag v0.1.0 && git push origin v0.1.0
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Every dependency is under a permissive license (MIT, Apache-2.0, BSD, Zlib, ISC, Unicode-3.0, CC0). The bundled fonts are under OFL-1.1 and the Ubuntu Font Licence. `packaging/third-party-licenses.py` collects all of their notices into `THIRD-PARTY-LICENSES.txt`, which is shipped inside the AppImage and attached to each release.
+MIT, see [LICENSE](LICENSE). Every dependency is under a permissive license (MIT, Apache-2.0, BSD, Zlib, ISC, Unicode-3.0, CC0). The bundled fonts are under OFL-1.1 and the Ubuntu Font Licence. `packaging/third-party-licenses.py` collects the notices of everything in the Linux build into `THIRD-PARTY-LICENSES.txt`, which is shipped inside the AppImage and attached to each release.

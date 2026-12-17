@@ -1,0 +1,26 @@
+[package]
+name = "noicenoize-android"
+description = "noicenoize for Android: the native library under the Kotlin interface in android/"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+# libnoicenoize_android.so, loaded by Native.kt. The rlib is for the tests.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+noicenoize-core.workspace = true
+noicenoize-dsp.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# The JNI glue only exists on Android. Everything else builds and is tested
+# on the development machine too.
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.15.1"
+jni = "0.22"
+ndk-context = "0.1.1"

@@ -1,0 +1,325 @@
+//! The running signal chain: noise sources, filter state and modulation.
+
+use crate::design::{Design, MAX_COLOR};
+use crate::filter::{Biquad, BqState, butterworth, run_biquad};
+use crate::params::{Params, db_to_gain};
+use crate::rng::{Rng, seed};
+use std::f64::consts::PI;
+
+/// Modulation (swells, cutoff drift) is recomputed once per this many frames.
+const MOD_BLOCK: usize = 32;
+
+#[derive(Clone, Copy)]
+struct Channel {
+    color: [f64; MAX_COLOR],
+    hp: [BqState; 4],
+    lp: [BqState; 4],
+    eq: [BqState; 3],
+    crackle_env: f64,
+}
+
+pub struct Engine {
+    fs: f64,
+    params: Params,
+    design: Design,
+    lp_live: [Biquad; 4],
+    n_lp_live: usize,
+    ch: [Channel; 2],
+    rng: [Rng; 2],
+    rng_ctl: Rng,
+    norm_s: f64,
+    vol_s: f64,
+    gate: f64,
+    smooth_k: f64,
+    crackle_decay: f64,
+    waves_phase: f64,
+    waves_period: f64,
+    drift_t: f64,
+    drift_prev: f64,
+    drift_next: f64,
+    mod_amp_prev: f64,
+    mod_amp: f64,
+    block_pos: usize,
+}
+
+impl Engine {
+    pub fn new(params: Params, fs: f64) -> Self {
+        let s = seed();
+        let design = Design::new(&params, fs);
+        let mut e = Self {
+            fs,
+            params,
+            norm_s: design.norm,
+            vol_s: db_to_gain(params.volume_db),
+            design,
+            lp_live: [Biquad::default(); 4],
+            n_lp_live: 0,
+            ch: [Channel {
+                color: [0.0; MAX_COLOR],
+                hp: [BqState::default(); 4],
+                lp: [BqState::default(); 4],
+                eq: [BqState::default(); 3],
+                crackle_env: 0.0,
+            }; 2],
+            rng: [Rng::new(s), Rng::new(s ^ 0xA5A5_5A5A_DEAD_BEEF)],
+            rng_ctl: Rng::new(s.rotate_left(17)),
+            gate: 0.0,
+            smooth_k: 1.0 - (-1.0 / (0.05 * fs)).exp(),
+            crackle_decay: (-1.0 / (0.0004 * fs)).exp(),
+            waves_phase: 0.0,
+            waves_period: params.waves_period_s,
+            drift_t: 0.0,
+            drift_prev: 0.0,
+            drift_next: 0.0,
+            mod_amp_prev: 1.0,
+            mod_amp: 1.0,
+            block_pos: 0,
+        };
+        e.drift_next = e.rng_ctl.unit() * 2.0 - 1.0;
+        e.update_modulation(0);
+        e
+    }
+
+    pub fn set_params(&mut self, p: Params) {
+        if p == self.params {
+            return;
+        }
+        let redesign = design_key(&p) != design_key(&self.params);
+        self.params = p;
+        if redesign {
+            self.design = Design::new(&p, self.fs);
+        }
+    }
+
+    pub fn set_gate(&mut self, g: f64) {
+        self.gate = g;
+    }
+
+    pub fn gate(&self) -> f64 {
+        self.gate
+    }
+
+    /// Discard output until the low-frequency filters have settled.
+    pub fn preroll(&mut self, seconds: f64) {
+        let mut scratch = [0f32; 2048];
+        let mut left = (seconds * self.fs) as usize;
+        while left > 0 {
+            let n = left.min(1024);
+            self.render(&mut scratch[..n * 2], 1.0);
+            left -= n;
+        }
+    }
+
+    fn waves_shape(phase: f64) -> f64 {
+        let crest = 0.4;
+        let p = if phase < crest {
+            0.5 * phase / crest
+        } else {
+            0.5 + 0.5 * (phase - crest) / (1.0 - crest)
+        };
+        (0.5 - 0.5 * (2.0 * PI * p).cos()).powf(1.3)
+    }
+
+    fn update_modulation(&mut self, frames: usize) {
+        let p = &self.params;
+        let dt = frames as f64 / self.fs;
+
+        self.waves_phase += dt / self.waves_period.max(0.5);
+        if self.waves_phase >= 1.0 {
+            self.waves_phase -= 1.0;
+            let jitter = 0.8 + 0.4 * self.rng_ctl.unit();
+            self.waves_period = p.waves_period_s * jitter;
+        }
+        let w = Self::waves_shape(self.waves_phase);
+        let depth = p.waves_depth.clamp(0.0, 1.0);
+
+        self.drift_t += dt * p.drift_rate_hz.max(0.001);
+        while self.drift_t >= 1.0 {
+            self.drift_t -= 1.0;
+            self.drift_prev = self.drift_next;
+            self.drift_next = self.rng_ctl.unit() * 2.0 - 1.0;
+        }
+        let e = 0.5 - 0.5 * (PI * self.drift_t).cos();
+        let drift = self.drift_prev + (self.drift_next - self.drift_prev) * e;
+
+        self.mod_amp_prev = self.mod_amp;
+        self.mod_amp = 1.0 - depth * 0.85 * (1.0 - w);
+
+        if p.lp_on {
+            let mult = 2f64.powf(depth * 1.5 * (w - 0.5) + p.drift_octaves * drift);
+            self.n_lp_live = butterworth(
+                self.fs,
+                p.lp_hz * mult,
+                p.lp_order,
+                false,
+                &mut self.lp_live,
+            );
+        } else {
+            self.n_lp_live = 0;
+        }
+    }
+
+    #[inline]
+    fn filter(&mut self, c: usize, x: f64) -> f64 {
+        let d = &self.design;
+        let st = &mut self.ch[c];
+        let mut y = x;
+        for i in 0..d.n_color {
+            let s = &d.color[i];
+            let out = s.b0 * y + st.color[i];
+            st.color[i] = s.b1 * y - s.a1 * out;
+            y = out;
+        }
+        for i in 0..d.n_hp {
+            y = run_biquad(&d.hp[i], &mut st.hp[i], y);
+        }
+        for i in 0..self.n_lp_live {
+            y = run_biquad(&self.lp_live[i], &mut st.lp[i], y);
+        }
+        for i in 0..d.n_eq {
+            y = run_biquad(&d.eq[i], &mut st.eq[i], y);
+        }
+        y
+    }
+
+    /// Fills an interleaved stereo buffer. `gate_target` is 0..1 (play/stop/sleep fade).
+    pub fn render(&mut self, out: &mut [f32], gate_target: f64) {
+        let gate_step = 1.0 / (0.4 * self.fs);
+        let crackle_p = self.params.crackle_density.max(0.0) / self.fs;
+        let crackle_lvl = self.params.crackle_level.clamp(0.0, 1.0) * 0.6;
+        let w = self.params.width.clamp(0.0, 1.0);
+        let width_g = (2.0 / (1.0 + w * w)).sqrt();
+        let vol_target = db_to_gain(self.params.volume_db);
+
+        for frame in out.as_chunks_mut::<2>().0 {
+            if self.block_pos == 0 {
+                self.update_modulation(MOD_BLOCK);
+            }
+            let interp = self.block_pos as f64 / MOD_BLOCK as f64;
+            let amp_mod = self.mod_amp_prev + (self.mod_amp - self.mod_amp_prev) * interp;
+            self.block_pos = (self.block_pos + 1) % MOD_BLOCK;
+
+            self.norm_s += (self.design.norm - self.norm_s) * self.smooth_k;
+            self.vol_s += (vol_target - self.vol_s) * self.smooth_k;
+            if self.gate < gate_target {
+                self.gate = (self.gate + gate_step).min(gate_target);
+            } else if self.gate > gate_target {
+                self.gate = (self.gate - gate_step).max(gate_target);
+            }
+
+            let xl = self.rng[0].white();
+            let xr = self.rng[1].white();
+            let l = self.filter(0, xl);
+            let r = self.filter(1, xr);
+            let m = 0.5 * (l + r);
+            let s = 0.5 * (l - r) * w;
+            let mut yl = (m + s) * width_g * self.norm_s * amp_mod;
+            let mut yr = (m - s) * width_g * self.norm_s * amp_mod;
+
+            if crackle_lvl > 0.0 && crackle_p > 0.0 {
+                if self.rng_ctl.unit() < crackle_p {
+                    let u = self.rng_ctl.unit();
+                    let amp = crackle_lvl * (0.05 + 0.95 * u * u * u);
+                    let pan = self.rng_ctl.unit() * 0.5 * PI;
+                    self.ch[0].crackle_env += amp * pan.cos();
+                    self.ch[1].crackle_env += amp * pan.sin();
+                }
+                yl += self.ch[0].crackle_env * self.rng[0].white();
+                yr += self.ch[1].crackle_env * self.rng[1].white();
+            }
+            self.ch[0].crackle_env *= self.crackle_decay;
+            self.ch[1].crackle_env *= self.crackle_decay;
+
+            let g = self.vol_s * self.gate * self.gate;
+            frame[0] = soft_clip(yl * g) as f32;
+            frame[1] = soft_clip(yr * g) as f32;
+        }
+    }
+}
+
+fn design_key(p: &Params) -> Params {
+    Params {
+        width: 0.0,
+        waves_depth: 0.0,
+        waves_period_s: 0.0,
+        drift_octaves: 0.0,
+        drift_rate_hz: 0.0,
+        crackle_density: 0.0,
+        crackle_level: 0.0,
+        volume_db: 0.0,
+        ..*p
+    }
+}
+
+#[inline]
+fn soft_clip(x: f64) -> f64 {
+    const T: f64 = 0.85;
+    let a = x.abs();
+    if a <= T {
+        x
+    } else {
+        x.signum() * (T + (1.0 - T) * ((a - T) / (1.0 - T)).tanh())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::design::TARGET_RMS;
+
+    fn measured_rms(p: Params) -> f64 {
+        let mut e = Engine::new(p, 48000.0);
+        e.preroll(3.0);
+        let mut buf = vec![0f32; 48000 * 2 * 30];
+        e.render(&mut buf, 1.0);
+        let vol = db_to_gain(p.volume_db);
+        (buf.iter()
+            .step_by(2)
+            .map(|&x| (x as f64 / vol).powi(2))
+            .sum::<f64>()
+            / (buf.len() / 2) as f64)
+            .sqrt()
+    }
+
+    #[test]
+    fn normalization_hits_target() {
+        for color in [-2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0] {
+            let p = Params {
+                color,
+                lp_on: false,
+                hp_on: true,
+                hp_hz: 20.0,
+                volume_db: 0.0,
+                ..Params::default()
+            };
+            let rms = measured_rms(p);
+            assert!(
+                (rms / TARGET_RMS - 1.0).abs() < 0.08,
+                "color {color}: rms {rms}"
+            );
+        }
+        let rms = measured_rms(Params {
+            volume_db: 0.0,
+            ..Params::default()
+        });
+        assert!((rms / TARGET_RMS - 1.0).abs() < 0.08, "default: rms {rms}");
+    }
+
+    #[test]
+    fn render_is_fast_and_finite() {
+        let p = Params {
+            crackle_density: 800.0,
+            waves_depth: 1.0,
+            drift_octaves: 1.0,
+            ..Params::default()
+        };
+        let mut e = Engine::new(p, 48000.0);
+        let mut buf = vec![0f32; 48000 * 2 * 10];
+        let t = std::time::Instant::now();
+        e.render(&mut buf, 1.0);
+        let el = t.elapsed();
+        eprintln!("10 s of audio in {el:?}");
+        assert!(buf.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
+        assert!(el < std::time::Duration::from_secs(1));
+    }
+}

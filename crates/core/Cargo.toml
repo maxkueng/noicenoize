@@ -1,0 +1,21 @@
+[package]
+name = "noicenoize-core"
+description = "noicenoize without an interface: playback, presets, settings, export and analysis"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+noicenoize-dsp.workspace = true
+cpal.workspace = true
+hound.workspace = true
+log.workspace = true
+rustfft.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# Talk to the sound server directly, so outputs are listed under the names
+# the desktop shows.
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { workspace = true, features = ["pulseaudio"] }
