@@ -204,7 +204,6 @@ dependencies = [
  "ndk-context",
  "ndk-sys",
  "num_enum",
- "simd_cesu8",
  "thiserror 2.0.21",
 ]
 
@@ -2048,7 +2047,8 @@ dependencies = [
  "eframe",
  "image",
  "log",
- "noicenoize-app",
+ "noicenoize-core",
+ "noicenoize-dsp",
 ]
 
 [[package]]
@@ -2056,18 +2056,19 @@ name = "noicenoize-android"
 version = "0.1.0"
 dependencies = [
  "android_logger",
- "eframe",
+ "jni",
  "log",
- "noicenoize-app",
- "winit",
+ "noicenoize-core",
+ "noicenoize-dsp",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
-name = "noicenoize-app"
+name = "noicenoize-core"
 version = "0.1.0"
 dependencies = [
  "cpal",
- "eframe",
  "hound",
  "log",
  "noicenoize-dsp",

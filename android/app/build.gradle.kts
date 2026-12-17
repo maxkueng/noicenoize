@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
 }
 
 // The app has one version, set in the Cargo workspace.
@@ -11,6 +12,9 @@ val appVersion: String = Regex("""(?m)^version = "(\d+\.\d+\.\d+)"""")
     ?.groupValues?.get(1)
     ?: error("No version found in Cargo.toml")
 val (major, minor, patch) = appVersion.split(".").map(String::toInt)
+
+// The ABIs the Rust library is built for, and so the ones the APK supports.
+val rustAbis = providers.gradleProperty("noicenoize.abis").get().split(",").map(String::trim)
 
 android {
     namespace = "com.maxkueng.noicenoize"
@@ -23,11 +27,29 @@ android {
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionName = appVersion
         versionCode = major * 10_000 + minor * 100 + patch
+        // Leave out the libraries that dependencies bring for other ABIs: a
+        // device must not pick an ABI that has no Rust library.
+        ndk {
+            abiFilters += rustAbis
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+        }
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    // The tests run on the development machine, with Robolectric standing in
+    // for Android. ScreenshotTest draws the interface to build/screenshots.
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all { it.systemProperty("roborazzi.test.record", "true") }
         }
     }
 
@@ -44,9 +66,22 @@ kotlin {
 }
 
 dependencies {
-    implementation(libs.androidx.appcompat)
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.core)
-    implementation(libs.androidx.games.activity)
+    implementation(libs.androidx.lifecycle.runtime)
+
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    // The empty activity that tests put the interface in.
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
 
 // --- The Rust library ---------------------------------------------------
@@ -56,7 +91,6 @@ dependencies {
 // with optimisations, also for debug APKs: the audio engine is far too slow
 // without them. Cargo itself decides what needs rebuilding.
 
-val rustAbis = providers.gradleProperty("noicenoize.abis").get().split(",").map(String::trim)
 val rustLibs = layout.buildDirectory.dir("rustJniLibs")
 val rustLibsDir = rustLibs.get().asFile
 

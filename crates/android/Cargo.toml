@@ -1,6 +1,6 @@
 [package]
 name = "noicenoize-android"
-description = "noicenoize for Android: the native library that android/ packages into the APK"
+description = "noicenoize for Android: the native library under the Kotlin interface in android/"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,14 +8,18 @@ repository.workspace = true
 publish = false
 
 [lib]
-# libnoicenoize_android.so, loaded by MainActivity.
-crate-type = ["cdylib"]
+# libnoicenoize_android.so, loaded by Native.kt. The rlib is for the tests.
+crate-type = ["cdylib", "rlib"]
 
-# Everything is Android-only, so on other systems this crate builds to nothing
-# and `cargo build`, `cargo test` and `cargo clippy` work on the whole workspace.
-[target.'cfg(target_os = "android")'.dependencies]
-noicenoize-app.workspace = true
-eframe = { workspace = true, features = ["android-game-activity"] }
+[dependencies]
+noicenoize-core.workspace = true
+noicenoize-dsp.workspace = true
 log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# The JNI glue only exists on Android. Everything else builds and is tested
+# on the development machine too.
+[target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.15.1"
-winit = { version = "0.30", default-features = false, features = ["android-game-activity"] }
+jni = "0.22"

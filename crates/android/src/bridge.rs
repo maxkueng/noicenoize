@@ -1,40 +1,330 @@
-//! What the Kotlin side can ask the native side: the `external` functions of
-//! `Native.kt`. Kotlin polls rather than being called back, which keeps
-//! all of this free of JNI calls into Java.
+//! What the interface can ask for, as JSON: a [`Request`] in, the [`State`]
+//! of the app out. One exchange format keeps the JNI surface to a single
+//! function, and all of this testable without a phone.
 
-use noicenoize_app::Remote;
-use std::ffi::c_void;
-use std::sync::Mutex;
+use noicenoize_core::Session;
+use noicenoize_core::analysis::{Analyzer, DB_BOTTOM, DB_TOP, F_MIN, POINTS};
+use noicenoize_core::look;
+use noicenoize_core::presets::{self, Preset};
+use noicenoize_dsp::{Params, color_name};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
-static REMOTE: Mutex<Option<Remote>> = Mutex::new(None);
+/// Settings are saved once edits have paused for this long, so dragging a
+/// slider is one write and not hundreds.
+const SAVE_AFTER: Duration = Duration::from_millis(800);
 
-/// Call once the app runs.
-pub fn connect(remote: Remote) {
-    *REMOTE.lock().unwrap() = Some(remote);
+/// How many curves [`Bridge::spectrum`] writes, each of [`POINTS`] values.
+pub const SPECTRUM_CURVES: usize = 3;
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+enum Request {
+    /// Nothing to do but report. Send this regularly: it is also what
+    /// keeps the session ticking.
+    State,
+    Play {
+        on: bool,
+    },
+    /// Minutes until playback fades out and stops. `null`: no timer.
+    Sleep {
+        minutes: Option<u64>,
+    },
+    /// Sets one field of the sound, by its name in [`Params`].
+    Set {
+        key: String,
+        value: Value,
+    },
+    LoadPreset {
+        name: String,
+    },
+    SavePreset {
+        name: String,
+    },
+    DeletePreset {
+        name: String,
+    },
+    /// Back to the sound the app came with.
+    Reset,
 }
 
-/// Call when the app has ended. Kotlin then sees playback as stopped.
-pub fn disconnect() {
-    *REMOTE.lock().unwrap() = None;
+#[derive(Serialize)]
+struct State<'a> {
+    playing: bool,
+    sleep_remaining_ms: Option<u64>,
+    /// Why there is no sound output, if there is none.
+    error: Option<&'a str>,
+    /// The preset playing. Ends in `*` once it has been edited.
+    preset_name: &'a str,
+    color_name: &'static str,
+    /// The color that goes with the sound, as red, green and blue.
+    tint: [u8; 3],
+    params: &'a Params,
+    presets: Vec<PresetEntry<'a>>,
+    /// The axes of the spectrum.
+    scale: Scale,
 }
 
-/// `Native.isPlaying()`
-#[unsafe(no_mangle)]
-extern "system" fn Java_com_maxkueng_noicenoize_Native_isPlaying(
-    _env: *mut c_void,
-    _class: *mut c_void,
-) -> u8 {
-    let remote = REMOTE.lock().unwrap();
-    remote.as_ref().is_some_and(Remote::playing) as u8
+#[derive(Serialize)]
+struct PresetEntry<'a> {
+    name: &'a str,
+    /// Comes with the app, so it can't be deleted.
+    builtin: bool,
+    /// It is what is playing, unedited.
+    current: bool,
 }
 
-/// `Native.stop()`
-#[unsafe(no_mangle)]
-extern "system" fn Java_com_maxkueng_noicenoize_Native_stop(
-    _env: *mut c_void,
-    _class: *mut c_void,
-) {
-    if let Some(remote) = REMOTE.lock().unwrap().as_ref() {
-        remote.stop();
+#[derive(Serialize)]
+struct Scale {
+    f_min: f64,
+    f_max: f64,
+    db_top: f32,
+    db_bottom: f32,
+    points: usize,
+}
+
+/// A session and what the interface needs around it.
+pub struct Bridge {
+    session: Session,
+    analyzer: Analyzer,
+    /// When the settings were last edited and not yet saved.
+    edited: Option<Instant>,
+}
+
+impl Bridge {
+    /// `settings_file: None` starts from the defaults and saves nothing.
+    pub fn open(settings_file: Option<PathBuf>) -> Self {
+        Self {
+            session: Session::open(settings_file),
+            analyzer: Analyzer::new(),
+            edited: None,
+        }
+    }
+
+    pub fn playing(&self) -> bool {
+        self.session.playing()
+    }
+
+    /// Carries out a JSON [`Request`] and answers with the JSON [`State`],
+    /// or with `{"failed": "why"}` for a request it can't make sense of.
+    pub fn call(&mut self, request: &str) -> String {
+        let answer = match serde_json::from_str::<Request>(request) {
+            Ok(request) => self.handle(request),
+            Err(e) => Err(e.to_string()),
+        };
+        match answer {
+            Ok(()) => serde_json::to_string(&self.state()),
+            Err(why) => {
+                log::warn!("request {request} failed: {why}");
+                serde_json::to_string(&serde_json::json!({ "failed": why }))
+            }
+        }
+        .expect("the answers serialize")
+    }
+
+    fn handle(&mut self, request: Request) -> Result<(), String> {
+        let session = &mut self.session;
+        let edit = !matches!(request, Request::State);
+        match request {
+            Request::State => {}
+            Request::Play { on } => session.set_playing(on),
+            Request::Sleep { minutes } => session.set_sleep(minutes),
+            Request::Set { key, value } => {
+                session.settings.params = with_field(&session.settings.params, &key, value)?;
+            }
+            Request::LoadPreset { name } => {
+                let preset = session.preset(&name).cloned();
+                session.load_preset(&preset.ok_or(format!("no preset called {name}"))?);
+            }
+            Request::SavePreset { name } => session.save_preset(&name),
+            Request::DeletePreset { name } => session.delete_preset(&name),
+            Request::Reset => session.load_preset(&Preset {
+                name: presets::DEFAULT_NAME.into(),
+                params: Params::default(),
+            }),
+        }
+        if edit {
+            self.edited = Some(Instant::now());
+        }
+        let settled = self.edited.is_none_or(|t| t.elapsed() >= SAVE_AFTER);
+        self.session.tick(settled);
+        if settled {
+            self.edited = None;
+        }
+        Ok(())
+    }
+
+    /// Saves the settings now. For when the interface goes away.
+    pub fn save(&mut self) {
+        self.session.tick(true);
+        self.edited = None;
+    }
+
+    fn state<'a>(&'a self) -> State<'a> {
+        let session = &self.session;
+        let settings = &session.settings;
+        let entries = |presets: &'a [Preset], builtin| {
+            presets.iter().map(move |preset| PresetEntry {
+                name: &preset.name,
+                builtin,
+                current: session.is_current(preset),
+            })
+        };
+        State {
+            playing: session.playing(),
+            sleep_remaining_ms: session.sleep_remaining_ms(),
+            error: session.audio().err(),
+            preset_name: &settings.preset_name,
+            color_name: color_name(settings.params.color),
+            tint: look::noise_tint(settings.params.color),
+            params: &settings.params,
+            presets: entries(session.builtins(), true)
+                .chain(entries(&settings.presets, false))
+                .collect(),
+            scale: Scale {
+                f_min: F_MIN,
+                f_max: self.analyzer.f_max(),
+                db_top: DB_TOP,
+                db_bottom: DB_BOTTOM,
+                points: POINTS,
+            },
+        }
+    }
+
+    /// Measures the sound that is playing and writes its spectrum to `out`:
+    /// [`SPECTRUM_CURVES`] curves of [`POINTS`] decibel values each, evenly
+    /// spaced on a logarithmic frequency axis. First what is measured, then
+    /// its recent peaks, then what the settings are designed to give.
+    /// Call once per frame drawn. Does nothing if `out` is too short.
+    pub fn spectrum(&mut self, out: &mut [f32]) {
+        let Some(out) = out.get_mut(..SPECTRUM_CURVES * POINTS) else {
+            return;
+        };
+        let session = &self.session;
+        self.analyzer.update(
+            session.shared(),
+            &session.settings.params,
+            session.sample_rate(),
+        );
+        let spectrum = &self.analyzer.spectrum;
+        let curves = [spectrum.smooth(), spectrum.peak(), spectrum.design()];
+        for (to, from) in out.chunks_exact_mut(POINTS).zip(curves) {
+            to.copy_from_slice(from);
+        }
+    }
+}
+
+/// `params` with the field called `key` set to `value`.
+fn with_field(params: &Params, key: &str, value: Value) -> Result<Params, String> {
+    let mut fields = serde_json::to_value(params).map_err(|e| e.to_string())?;
+    let field = fields
+        .get_mut(key)
+        .ok_or(format!("the sound has no {key}"))?;
+    *field = value;
+    serde_json::from_value(fields).map_err(|e| format!("{key}: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Works without a sound card: the session just has no output then.
+    fn bridge() -> Bridge {
+        Bridge::open(None)
+    }
+
+    fn call(bridge: &mut Bridge, request: &str) -> Value {
+        serde_json::from_str(&bridge.call(request)).unwrap()
+    }
+
+    #[test]
+    fn state_describes_the_default_sound() {
+        let state = call(&mut bridge(), r#"{"op":"state"}"#);
+        assert_eq!(state["playing"], false);
+        assert_eq!(state["preset_name"], presets::DEFAULT_NAME);
+        assert_eq!(state["params"]["lp_hz"], 140.0);
+        assert_eq!(state["scale"]["points"], POINTS);
+        let current: Vec<_> = (state["presets"].as_array().unwrap().iter())
+            .filter(|p| p["current"] == true)
+            .map(|p| p["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(current, [presets::DEFAULT_NAME]);
+    }
+
+    #[test]
+    fn setting_a_field_edits_the_sound() {
+        let mut bridge = bridge();
+        let state = call(&mut bridge, r#"{"op":"set","key":"lp_hz","value":300}"#);
+        assert_eq!(state["params"]["lp_hz"], 300.0);
+        assert_eq!(state["params"]["hp_hz"], 18.0);
+        assert_eq!(state["preset_name"], format!("{}*", presets::DEFAULT_NAME));
+
+        let state = call(&mut bridge, r#"{"op":"set","key":"lp_on","value":false}"#);
+        assert_eq!(state["params"]["lp_on"], false);
+    }
+
+    #[test]
+    fn bad_requests_fail_and_change_nothing() {
+        let mut bridge = bridge();
+        for request in [
+            r#"{"op":"set","key":"nope","value":1}"#,
+            r#"{"op":"set","key":"lp_hz","value":"loud"}"#,
+            r#"{"op":"load_preset","name":"nope"}"#,
+            r#"{"op":"dance"}"#,
+            "not json",
+        ] {
+            let answer = call(&mut bridge, request);
+            assert!(answer["failed"].is_string(), "{request}");
+        }
+        let state = call(&mut bridge, r#"{"op":"state"}"#);
+        assert_eq!(state["preset_name"], presets::DEFAULT_NAME);
+    }
+
+    #[test]
+    fn presets_can_be_loaded_saved_and_deleted() {
+        let mut bridge = bridge();
+        let state = call(&mut bridge, r#"{"op":"load_preset","name":"Pink"}"#);
+        assert_eq!(state["preset_name"], "Pink");
+        assert_eq!(state["color_name"], "pink");
+        assert_eq!(state["tint"], serde_json::json!([245, 130, 170]));
+
+        let state = call(&mut bridge, r#"{"op":"save_preset","name":" Mine "}"#);
+        let mine = state["presets"].as_array().unwrap().last().unwrap();
+        assert_eq!(mine["name"], "Mine");
+        assert_eq!(mine["builtin"], false);
+        assert_eq!(mine["current"], true);
+
+        let state = call(&mut bridge, r#"{"op":"delete_preset","name":"Mine"}"#);
+        let names = state["presets"].as_array().unwrap();
+        assert!(names.iter().all(|p| p["name"] != "Mine"));
+
+        let state = call(&mut bridge, r#"{"op":"reset"}"#);
+        assert_eq!(state["preset_name"], presets::DEFAULT_NAME);
+    }
+
+    #[test]
+    fn the_sleep_timer_starts_playback() {
+        let mut bridge = bridge();
+        let state = call(&mut bridge, r#"{"op":"sleep","minutes":15}"#);
+        assert_eq!(state["playing"], true);
+        assert!(state["sleep_remaining_ms"].as_u64().unwrap() > 14 * 60_000);
+
+        let state = call(&mut bridge, r#"{"op":"play","on":false}"#);
+        assert_eq!(state["playing"], false);
+        assert!(state["sleep_remaining_ms"].is_null());
+    }
+
+    #[test]
+    fn spectrum_fills_three_curves() {
+        let mut bridge = bridge();
+        let mut out = vec![f32::NAN; SPECTRUM_CURVES * POINTS];
+        bridge.spectrum(&mut out);
+        assert!(out.iter().all(|v| v.is_finite()));
+
+        let mut short = vec![f32::NAN; POINTS];
+        bridge.spectrum(&mut short);
+        assert!(short.iter().all(|v| v.is_nan()));
     }
 }

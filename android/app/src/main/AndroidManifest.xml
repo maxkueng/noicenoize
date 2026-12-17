@@ -9,18 +9,13 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
+        android:name=".NoiseApplication"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.Noicenoize">
 
-        <!--
-            configChanges: the native side handles rotation, resizing and the
-            like itself. Without this Android would restart the activity, and
-            with it the sound.
-        -->
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|locale|layoutDirection"
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
@@ -28,11 +23,6 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-
-            <!-- The library built from crates/android. -->
-            <meta-data
-                android:name="android.app.lib_name"
-                android:value="noicenoize_android" />
         </activity>
 
         <service

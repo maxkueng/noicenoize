@@ -7,7 +7,8 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-noicenoize-app.workspace = true
+noicenoize-core.workspace = true
+noicenoize-dsp.workspace = true
 eframe.workspace = true
 image.workspace = true
 log.workspace = true

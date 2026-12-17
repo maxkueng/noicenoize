@@ -1,13 +1,15 @@
 //! noicenoize for the Linux desktop.
 //!
-//! `--play` starts playing on launch. `--touch` previews the phone layout
-//! in a phone-sized window. `NOICENOIZE_SCREENSHOT=out.png` saves a
-//! screenshot and quits (see `screenshot.rs`).
+//! `--play` starts playing on launch. `NOICENOIZE_SCREENSHOT=out.png` saves
+//! a screenshot and quits (see `screenshot.rs`).
 
+mod app;
 mod screenshot;
+mod ui;
+mod viz;
 
+use app::NoiseApp;
 use eframe::egui::{self, ViewportBuilder};
-use noicenoize_app::{NoiseApp, Platform};
 use screenshot::WithScreenshot;
 use std::path::PathBuf;
 
@@ -15,16 +17,13 @@ fn main() -> eframe::Result {
     log::set_logger(&StderrLog).expect("no other logger is installed");
     log::set_max_level(log::LevelFilter::Warn);
 
-    let has_flag = |flag: &str| std::env::args().any(|a| a == flag);
-    let (autoplay, touch) = (has_flag("--play"), has_flag("--touch"));
+    let autoplay = std::env::args().any(|a| a == "--play");
     let screenshot = std::env::var_os("NOICENOIZE_SCREENSHOT").map(PathBuf::from);
 
     let mut viewport = ViewportBuilder::default()
         .with_title("noicenoize")
         .with_app_id("noicenoize");
-    viewport = if touch {
-        viewport.with_inner_size([412.0, 892.0])
-    } else if screenshot.is_some() {
+    viewport = if screenshot.is_some() {
         // A fixed size, and a window type that tiling window managers leave alone.
         viewport
             .with_inner_size([1280.0, 800.0])
@@ -44,7 +43,8 @@ fn main() -> eframe::Result {
         "noicenoize",
         options,
         Box::new(move |cc| {
-            let mut app = NoiseApp::new(cc, platform(touch));
+            let (settings_file, export_dir) = paths();
+            let mut app = NoiseApp::new(cc, settings_file, export_dir);
             if autoplay {
                 app.set_playing(true);
             }
@@ -56,21 +56,19 @@ fn main() -> eframe::Result {
     )
 }
 
-/// Settings in `$XDG_CONFIG_HOME/noicenoize` (usually `~/.config`), exports
-/// in `~/Music/noicenoize`.
-fn platform(touch: bool) -> Platform {
+/// The settings file, in `$XDG_CONFIG_HOME/noicenoize` (usually `~/.config`),
+/// and the export folder, `~/Music/noicenoize`.
+fn paths() -> (Option<PathBuf>, PathBuf) {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let config = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| home.as_ref().map(|h| h.join(".config")));
     let home = home.unwrap_or_else(|| PathBuf::from("."));
     let music = home.join("Music");
-    Platform {
-        settings_file: config.map(|c| c.join("noicenoize").join("state.json")),
-        export_dir: if music.is_dir() { music } else { home }.join("noicenoize"),
-        output_picker: true,
-        touch,
-    }
+    (
+        config.map(|c| c.join("noicenoize").join("state.json")),
+        if music.is_dir() { music } else { home }.join("noicenoize"),
+    )
 }
 
 /// Prints noicenoize's own warnings and errors to stderr, and nothing from

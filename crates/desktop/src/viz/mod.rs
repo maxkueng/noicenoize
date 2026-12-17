@@ -1,0 +1,74 @@
+//! The visuals: draws what `noicenoize_core::analysis` measures.
+
+mod spectrum;
+mod stereo;
+mod style;
+mod waterfall;
+
+pub use style::{Style, noise_tint, rgb};
+
+use eframe::egui::{self, Rect, Sense, pos2, vec2};
+use noicenoize_core::analysis::{Analyzer, F_MIN};
+use noicenoize_core::audio::Shared;
+use noicenoize_dsp::Params;
+use stereo::StereoView;
+use waterfall::WaterfallView;
+
+/// Space between the visuals.
+const GAP: f32 = 8.0;
+
+/// What a frame is painted with.
+struct Scene<'a> {
+    style: Style,
+    title: &'a str,
+    f_max: f64,
+}
+
+/// Where frequency `f` sits horizontally in `plot`.
+fn freq_x(plot: Rect, f: f64, f_max: f64) -> f32 {
+    plot.left() + plot.width() * ((f / F_MIN).ln() / (f_max / F_MIN).ln()) as f32
+}
+
+#[derive(Default)]
+pub struct Viz {
+    analyzer: Analyzer,
+    waterfall: WaterfallView,
+    stereo: StereoView,
+}
+
+impl Viz {
+    /// Something is still moving, so frames should keep coming.
+    pub fn active(&self) -> bool {
+        self.analyzer.active()
+    }
+
+    /// Takes in the latest output. `params` and `fs` are what is playing.
+    pub fn update(&mut self, shared: &Shared, params: &Params, fs: f64) {
+        self.analyzer.update(shared, params, fs);
+    }
+
+    /// Paints into all the space `ui` has left: spectrum above waterfall on
+    /// the left, stereo field down the right.
+    pub fn show(&mut self, ui: &mut egui::Ui, style: Style, title: &str) {
+        let (rect, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+        let scene = Scene {
+            style,
+            title,
+            f_max: self.analyzer.f_max(),
+        };
+        let side = (rect.width() * 0.28).clamp(200.0, 320.0);
+        let left = Rect::from_min_max(rect.min, pos2(rect.right() - side - GAP, rect.bottom()));
+        let stereo = Rect::from_min_max(pos2(rect.right() - side, rect.top()), rect.max);
+        let spectrum_h = (left.height() * 0.56).round();
+        let spectrum = Rect::from_min_size(left.min, vec2(left.width(), spectrum_h));
+        let waterfall = Rect::from_min_max(pos2(left.left(), spectrum.bottom() + GAP), left.max);
+
+        // The spectrum and the waterfall share a frequency axis.
+        let plot_x = (spectrum.left() + 44.0, spectrum.right() - 12.0);
+        let analyzer = &mut self.analyzer;
+        spectrum::paint(&analyzer.spectrum, ui, spectrum, plot_x, &scene);
+        self.waterfall
+            .paint(&analyzer.waterfall, ui, waterfall, plot_x, &scene);
+        self.stereo.paint(&mut analyzer.stereo, ui, stereo, style);
+    }
+}

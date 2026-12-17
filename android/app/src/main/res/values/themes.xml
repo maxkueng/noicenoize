@@ -1,10 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- GameActivity is an AppCompatActivity, so the theme has to be an AppCompat one. -->
-    <style name="Theme.Noicenoize" parent="Theme.AppCompat.NoActionBar">
-        <item name="android:windowBackground">@color/window_background</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">false</item>
-    </style>
+    <!-- Only what shows before the first frame. The interface is themed in ui/Theme.kt. -->
+    <style name="Theme.Noicenoize" parent="android:Theme.Material.Light.NoActionBar" />
 </resources>

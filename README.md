@@ -54,7 +54,7 @@ To build the AppImage yourself (needs Docker; builds inside Debian 11 so the res
 
 ### Android
 
-There is no release for Android yet. You can build a debug APK yourself, see [Android](#android-1) below. It is an early build with a layout for phones. It keeps playing in the background and with the screen off, and mixes with whatever other apps are playing. Still missing: an easy way to get at exported files.
+There is no release for Android yet. You can build a debug APK yourself, see [Android](#android-1) below. It is an early build with its own, native interface. It keeps playing in the background and with the screen off, and mixes with whatever other apps are playing. Not there yet on Android: the waterfall and stereo views, the color options and WAV export.
 
 ## Usage
 
@@ -63,7 +63,6 @@ There is no release for Android yet. You can build a debug APK yourself, see [An
 | Space | Play / stop |
 | F | Hide the controls |
 | `noicenoize --play` | Start playing on launch |
-| `noicenoize --touch` | Preview the phone layout |
 
 Settings and your own presets are saved in `~/.config/noicenoize/state.json`. Exports go to `~/Music/noicenoize/`.
 
@@ -86,22 +85,22 @@ Everything runs in f64. The normalisation gain comes from integrating the chain'
 
 ## Code layout
 
-A Cargo workspace, with the platform-specific parts kept at the edges:
+A Cargo workspace. The sound and everything around it is shared; each platform has its own interface on top, built with what is native there:
 
 | | |
 |---|---|
 | `crates/dsp` | The signal chain. Plain math: no audio devices, files or interface. |
-| `crates/app` | The application, shared by every platform: audio output, WAV export, presets, settings, visuals and interface. |
-| `crates/desktop` | The Linux program: window, command line, where files go. |
-| `crates/android` | The Android native library: the same, for Android. |
-| `android/` | The Gradle project that packages `crates/android` into an APK. |
+| `crates/core` | The app without an interface: audio output, presets, settings, WAV export, and the analysis behind the visuals. |
+| `crates/desktop` | The Linux program. Its interface is [egui](https://github.com/emilk/egui). |
+| `crates/android` | The Android native library: `crates/core`, with the requests the Kotlin side can make of it. |
+| `android/` | The Android app. Its interface is Kotlin with Jetpack Compose and Material 3. |
 | `packaging/` | The AppImage build and the license notices. |
 
-A platform tells the shared app what it offers through `Platform` in `crates/app/src/platform.rs`: where settings and exports go, whether there is a choice of outputs, whether it is operated by touch.
+An interface drives a `Session` (`crates/core/src/session.rs`): it edits the session's settings, and the session sees to the sound, the presets and saving. On Android the Kotlin side does this through JSON requests (`crates/android/src/bridge.rs`), each answered with the state to show.
 
 ```sh
-cargo test --workspace            # everything except the Android packaging
-cargo run --release -- --touch    # the phone layout, in a phone-sized window
+cargo test --workspace                        # all the Rust, including the Android bridge
+(cd android && ./gradlew testDebugUnitTest)   # the Kotlin side, without a phone
 ```
 
 ## Android
@@ -118,17 +117,17 @@ cd android
 ./gradlew installDebug            # or straight onto a connected device
 ```
 
-<img src="docs/phone-controls.png" alt="The phone layout with the controls shown" width="270"> <img src="docs/phone-visuals.png" alt="The phone layout with the controls hidden" width="270">
+<img src="docs/android-dark.png" alt="The Android app in dark mode" width="270"> <img src="docs/android-light.png" alt="The Android app in light mode" width="270">
 
-*The phone layout, here in the desktop preview (`noicenoize --touch`). On Android there is no output menu.*
+*The Android app, dark and light. On Android 12 and newer it takes its colors from your wallpaper. These pictures are drawn by `ScreenshotTest` with a made-up spectrum: `./gradlew testDebugUnitTest` puts them in `app/build/screenshots`.*
 
 Gradle runs `cargo ndk` itself. The first build compiles everything once per ABI and takes a while. To build for one ABI only, add `-Pnoicenoize.abis=arm64-v8a`.
 
-The app needs Android 8.0 or newer. While sound plays, a foreground service (`PlaybackService`) keeps the app alive in the background and shows a notification with a stop button. The app never asks for audio focus, so other apps' sound and the noise play together and neither pauses the other. Settings are kept in the app's private storage, and exports go to `Android/data/com.maxkueng.noicenoize/files/exports`.
+The app needs Android 8.0 or newer. While sound plays, a foreground service (`PlaybackService`) keeps the app alive in the background and shows a notification with a stop button. The app never asks for audio focus, so other apps' sound and the noise play together and neither pauses the other. The sound belongs to the app's process, not to its screen, so closing the app from the recent apps doesn't stop it: the notification does. Unplugging headphones stops it too. Settings are kept in the app's private storage.
 
-Built with [cpal](https://github.com/RustAudio/cpal) for audio and [egui](https://github.com/emilk/egui) for the interface.
+Built with [cpal](https://github.com/RustAudio/cpal) for audio, [egui](https://github.com/emilk/egui) for the desktop interface and [Jetpack Compose](https://developer.android.com/compose) for the Android one.
 
-To regenerate the screenshot, run `NOICENOIZE_SCREENSHOT=docs/screenshot.png noicenoize --play`. It plays for 35 seconds, saves the window and quits.
+To regenerate the desktop screenshot, run `NOICENOIZE_SCREENSHOT=docs/screenshot.png noicenoize --play`. It plays for 35 seconds, saves the window and quits.
 
 ## Releases
 

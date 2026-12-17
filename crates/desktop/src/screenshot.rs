@@ -1,8 +1,8 @@
 //! `NOICENOIZE_SCREENSHOT=out.png`: let the visuals fill up, save the window
 //! as a PNG, quit. This is how `docs/screenshot.png` is made.
 
+use crate::app::NoiseApp;
 use eframe::egui;
-use noicenoize_app::NoiseApp;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 

@@ -3,9 +3,12 @@ package com.maxkueng.noicenoize
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -18,10 +21,10 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 
 /**
- * Runs while sound plays. The sound itself comes from the native library;
- * this service is what tells Android the app is busy, so it isn't frozen in
- * the background, and it keeps the processor awake when the screen is off.
- * Its notification has the stop button.
+ * Runs while sound plays. The sound itself is [Player]'s; this service is
+ * what tells Android the app is busy, so it isn't frozen in the background,
+ * and it keeps the processor awake when the screen is off. Its notification
+ * has the stop button.
  *
  * The app never asks for audio focus. That is deliberate: Android mixes the
  * noise with whatever else is playing, and neither side pauses the other.
@@ -31,14 +34,26 @@ class PlaybackService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var wakeLock: PowerManager.WakeLock? = null
 
-    /** Ends the service once playback has ended, e.g. by the sleep timer. */
+    /**
+     * Keeps the native side ticking while the interface may be closed, and
+     * ends the service once playback has ended, e.g. by the sleep timer.
+     */
     private val watchPlayback = object : Runnable {
         override fun run() {
-            if (Native.isPlaying()) {
+            Player.refresh()
+            if (Player.state.playing) {
                 handler.postDelayed(this, POLL_MS)
             } else {
                 stopSelf()
             }
+        }
+    }
+
+    /** Headphones were unplugged: don't carry on through the speaker. */
+    private val becomingNoisy = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            Player.play(false)
+            stopSelf()
         }
     }
 
@@ -50,11 +65,17 @@ class PlaybackService : Service() {
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "noicenoize:playback")
             .apply { acquire() }
+        ContextCompat.registerReceiver(
+            this,
+            becomingNoisy,
+            IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            Native.stop()
+            Player.play(false)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -69,16 +90,12 @@ class PlaybackService : Service() {
         return START_NOT_STICKY
     }
 
-    /** The app was swiped away from the recent apps. */
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        Native.stop()
-        stopSelf()
-    }
-
     override fun onDestroy() {
         handler.removeCallbacks(watchPlayback)
+        unregisterReceiver(becomingNoisy)
         wakeLock?.release()
         running = false
+        Player.closeIfIdle()
         super.onDestroy()
     }
 
@@ -98,8 +115,9 @@ class PlaybackService : Service() {
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.playback_title))
+            .setContentText(Player.state.presetName)
             .setContentIntent(open)
-            .addAction(0, getString(R.string.playback_stop), stop)
+            .addAction(0, getString(R.string.stop), stop)
             .setOngoing(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
@@ -112,20 +130,17 @@ class PlaybackService : Service() {
         private const val ACTION_STOP = "com.maxkueng.noicenoize.STOP"
         private const val CHANNEL = "playback"
         private const val NOTIFICATION_ID = 1
-        private const val POLL_MS = 500L
+        private const val POLL_MS = 1000L
 
         /** The service exists. Only touched on the main thread. */
-        var running = false
-            private set
+        private var running = false
 
+        /** Does nothing if the service already runs. */
         fun start(context: Context) {
+            if (running) return
             ContextCompat.startForegroundService(
                 context, Intent(context, PlaybackService::class.java)
             )
-        }
-
-        fun stop(context: Context) {
-            context.stopService(Intent(context, PlaybackService::class.java))
         }
     }
 }
