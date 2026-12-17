@@ -11,7 +11,7 @@ val appVersion: String = providers.gradleProperty("noicenoize.version").get()
 val (major, minor, patch) = appVersion.split(".").map(String::toInt)
 
 // The key that release builds are signed with comes from the environment:
-// see "Releasing" in the README. Without it they come out unsigned.
+// see "Releases" in CONTRIBUTING.md. Without it they come out unsigned.
 val releaseKeystore: String? = providers.environmentVariable("NOICENOIZE_KEYSTORE").orNull
 
 // The ABIs the Rust library is built for, and so the ones the APK supports.
