@@ -210,7 +210,7 @@ impl Bridge {
         );
         let spectrum = &self.analyzer.spectrum;
         let curves = [spectrum.smooth(), spectrum.peak(), spectrum.design()];
-        for (to, from) in out.chunks_exact_mut(POINTS).zip(curves) {
+        for (to, from) in out.as_chunks_mut::<POINTS>().0.iter_mut().zip(curves) {
             to.copy_from_slice(from);
         }
     }
