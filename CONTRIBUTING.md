@@ -1,6 +1,6 @@
 # Working on NoiceNoize
 
-How the code is laid out, how to build and test it, and how releases are made. For installing and using the app, see the [README](README.md).
+For changing NoiceNoize and for making releases. Installing, using and building it are covered in the [README](README.md).
 
 ## Code layout
 
@@ -46,9 +46,9 @@ cargo ndk --target arm64-v8a clippy --release --locked -p noicenoize-android -- 
 
 Names: the app is called NoiceNoize wherever people read it; programs, packages, files and identifiers are `noicenoize`.
 
-## Releases
+## Making a release
 
-The desktop program and the Android app are versioned and released separately.
+How releases are numbered and named is in the README's [Releases](README.md#releases). Making one is pushing a tag; GitHub Actions does the rest. The Linux program and the Android app are released separately.
 
 **Linux.** Pushing a `v*` tag that matches the version in the root `Cargo.toml` makes GitHub Actions run the tests, build the AppImage and the tarball, and publish a release with both, their checksums and the license notices:
 

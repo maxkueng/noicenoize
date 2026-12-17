@@ -8,8 +8,10 @@ A colored-noise generator for Linux and Android. You shape the noise yourself, f
 - [Install on Linux](#install-on-linux)
 - [Install on Android](#install-on-android)
 - [Using it](#using-it)
+- [Releases](#releases)
 - [How it works](#how-it-works)
 - [Building from source](#building-from-source)
+- [Contributing](#contributing)
 
 ## Features
 
@@ -89,7 +91,7 @@ Then:
 cargo install --locked --git https://github.com/maxkueng/noicenoize noicenoize
 ```
 
-This builds the newest code and installs it as `~/.cargo/bin/noicenoize`. Start it with `noicenoize`.
+This builds the newest code and installs it as `~/.cargo/bin/noicenoize`. Start it with `noicenoize`. To build a released version instead, name its tag: add `--tag v0.1.0`.
 
 For an app menu entry, add the desktop file and icon:
 
@@ -102,14 +104,6 @@ curl -fL --create-dirs -o ~/.local/share/icons/hicolor/scalable/apps/noicenoize.
 The entry runs `noicenoize`, so `~/.cargo/bin` has to be on the `PATH` your desktop session uses. Otherwise, put the full path in its `Exec=` line.
 
 To update, run the `cargo install` command again. To remove it, run `cargo uninstall noicenoize`.
-
-### Checking a download
-
-Each release file has a `.sha256` next to it. Download both into the same folder, then:
-
-```sh
-sha256sum -c noicenoize-x86_64.AppImage.sha256
-```
 
 ## Install on Android
 
@@ -150,6 +144,29 @@ Settings and your own presets are saved in `~/.config/noicenoize/state.json`. Ex
 - **Quieten other apps**, in the menu. If the other app is too loud next to the noise, turn this on: Android then turns the others down while the noise plays, as it does for a navigation voice. How much is up to Android. An app that starts playing afterwards gets its full volume back, so start the noise last.
 - **Colors.** On Android 12 and newer the app takes its colors from your wallpaper.
 
+## Releases
+
+The Linux program and the Android app have their own version numbers and their own releases, all on the [releases page](https://github.com/maxkueng/noicenoize/releases). The tag tells you which is which:
+
+| Tag | Release | Files |
+|---|---|---|
+| `v1.2.3` | NoiceNoize for Linux, version 1.2.3 | `noicenoize-x86_64.AppImage`, `noicenoize-x86_64-linux.tar.gz` |
+| `android-v1.2.3` | NoiceNoize for Android, version 1.2.3 | `noicenoize-android-1.2.3.apk` |
+
+The two numbers move separately, so Linux 1.2.3 and Android 1.2.3 are not the same state of the code. The [latest release](https://github.com/maxkueng/noicenoize/releases/latest) link always goes to the newest Linux one; Android releases are listed on the releases page with *for Android* in their title.
+
+Each tag is also the exact source that release was built from, so you can [build](#building-from-source) any release yourself.
+
+Every file has a `.sha256` next to it for checking the download. Download both into the same folder, then:
+
+```sh
+sha256sum -c noicenoize-x86_64.AppImage.sha256
+```
+
+Android APKs are all signed with the same key. That is how your phone knows an update comes from the same place, and why it refuses an APK built by someone else as an update.
+
+Each release also has `THIRD-PARTY-LICENSES.txt`, the license notices of everything in that build.
+
 ## How it works
 
 The signal chain, in order:
@@ -174,6 +191,7 @@ Get the code first:
 ```sh
 git clone https://github.com/maxkueng/noicenoize
 cd noicenoize
+git checkout <tag>      # optional: a release instead of the newest code, see Releases
 ```
 
 ### Linux
@@ -183,9 +201,10 @@ You need a current Rust, a C compiler and the ALSA headers; [Cargo](#cargo) abov
 ```sh
 cargo run --release -p noicenoize       # build and start it
 cargo install --path crates/desktop     # or install it as ~/.cargo/bin/noicenoize
+cargo test --workspace                  # check that your build is sound
 ```
 
-To build the AppImage and the tarball as they are released (needs Docker; builds inside Debian 11 so the result runs on older distros):
+To build the AppImage and the tarball the way the released ones are built (needs Docker; builds inside Debian 11 so the result runs on older distros):
 
 ```sh
 ./packaging/linux/build.sh   # → dist/noicenoize-x86_64.AppImage, dist/noicenoize-x86_64-linux.tar.gz
@@ -207,9 +226,11 @@ cd android
 
 Gradle runs `cargo ndk` itself. The first build compiles everything once per ABI and takes a while. To build for one ABI only, add `-Pnoicenoize.abis=arm64-v8a`.
 
-### Contributing
+An APK you build is signed with your own debug key, not the release key. Android won't install it over a released version or the other way round: uninstall the one you have first, which also removes your presets.
 
-The code layout, the checks CI runs and how releases are made are in [CONTRIBUTING.md](CONTRIBUTING.md).
+## Contributing
+
+How the code is laid out, the checks a change has to pass and how releases are made are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
