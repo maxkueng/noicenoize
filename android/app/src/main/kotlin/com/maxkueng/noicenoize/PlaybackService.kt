@@ -26,8 +26,9 @@ import androidx.core.content.ContextCompat
  * and it keeps the processor awake when the screen is off. Its notification
  * has the stop button.
  *
- * The app never asks for audio focus. That is deliberate: Android mixes the
- * noise with whatever else is playing, and neither side pauses the other.
+ * The app doesn't ask for audio focus here. That is deliberate: Android
+ * mixes the noise with whatever else is playing, and neither side pauses the
+ * other. The one exception is the user's to turn on: see [Ducking].
  */
 class PlaybackService : Service() {
 

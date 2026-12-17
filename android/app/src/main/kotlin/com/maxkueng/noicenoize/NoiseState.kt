@@ -21,6 +21,11 @@ data class NoiseState(
     val switches: Map<String, Boolean> = emptyMap(),
     val presets: List<Preset> = emptyList(),
     val scale: Scale = Scale(),
+    /**
+     * The user wants other apps turned down while the noise plays. This one
+     * is Android's business, so the native side knows nothing of it.
+     */
+    val quietenOthers: Boolean = false,
 ) {
     data class Preset(
         val name: String,
@@ -139,6 +144,9 @@ interface NoiseActions {
 
     /** Back to the sound the app came with. */
     fun reset()
+
+    /** Sets [NoiseState.quietenOthers]. Turning it on also asks again, if another app has taken over since. */
+    fun quietenOthers(on: Boolean)
 }
 
 /**

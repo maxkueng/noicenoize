@@ -125,7 +125,7 @@ cd android
 
 Gradle runs `cargo ndk` itself. The first build compiles everything once per ABI and takes a while. To build for one ABI only, add `-Pnoicenoize.abis=arm64-v8a`.
 
-The app needs Android 8.0 or newer. While sound plays, a foreground service (`PlaybackService`) keeps the app alive in the background and shows a notification with a stop button. The app never asks for audio focus, so other apps' sound and the noise play together and neither pauses the other. The sound belongs to the app's process, not to its screen, so closing the app from the recent apps doesn't stop it: the notification does. Unplugging headphones stops it too. Settings are kept in the app's private storage.
+The app needs Android 8.0 or newer. While sound plays, a foreground service (`PlaybackService`) keeps the app alive in the background and shows a notification with a stop button. The app never asks for audio focus, so other apps' sound and the noise play together and neither pauses the other. If the other app is too loud next to the noise, turn on *Quieten other apps* in the menu: the app then asks Android to turn the others down while it plays, as it does for a navigation voice. How much is up to Android, and an app that starts playing afterwards gets its full volume back, so start the noise last. The sound belongs to the app's process, not to its screen, so closing the app from the recent apps doesn't stop it: the notification does. Unplugging headphones stops it too. Settings are kept in the app's private storage.
 
 Built with [cpal](https://github.com/RustAudio/cpal) for audio, [egui](https://github.com/emilk/egui) for the desktop interface and [Jetpack Compose](https://developer.android.com/compose) for the Android one.
 

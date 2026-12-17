@@ -27,6 +27,7 @@
     <string name="cancel">Cancel</string>
     <string name="more">More</string>
     <string name="reset">Reset to %1$s</string>
+    <string name="quieten_others">Quieten other apps</string>
 
     <!-- The sound -->
     <string name="color">Color</string>

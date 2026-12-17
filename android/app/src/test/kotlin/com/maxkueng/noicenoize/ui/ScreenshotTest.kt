@@ -116,6 +116,7 @@ private object NoActions : NoiseActions {
     override fun savePreset(name: String) {}
     override fun deletePreset(name: String) {}
     override fun reset() {}
+    override fun quietenOthers(on: Boolean) {}
 }
 
 /** Roughly what low-passed brown noise measures as. */

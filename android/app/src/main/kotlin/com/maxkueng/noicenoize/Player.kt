@@ -22,11 +22,16 @@ object Player : NoiseActions, VisualsSource {
         private set
 
     private lateinit var context: Context
+    private lateinit var ducking: Ducking
+    private val preferences by lazy { context.getSharedPreferences("noicenoize", Context.MODE_PRIVATE) }
+    private var quietenOthers = false
     private var interfaceShowing = false
 
     fun start(context: Context) {
         this.context = context.applicationContext
         Native.start(this.context, context.filesDir.path)
+        ducking = Ducking(this.context)
+        quietenOthers = preferences.getBoolean(QUIETEN_OTHERS, false)
     }
 
     /**
@@ -67,6 +72,13 @@ object Player : NoiseActions, VisualsSource {
 
     override fun reset() = request("reset")
 
+    override fun quietenOthers(on: Boolean) {
+        quietenOthers = on
+        preferences.edit().putBoolean(QUIETEN_OTHERS, on).apply()
+        refresh()
+        ducking.renew(on && state.playing)
+    }
+
     override fun measure(out: FloatArray) = Native.visuals(out)
 
     override fun waterfall(out: FloatArray) = Native.waterfall(out)
@@ -74,7 +86,12 @@ object Player : NoiseActions, VisualsSource {
     private fun request(op: String, fill: JSONObject.() -> Unit = {}) {
         val request = JSONObject().put("op", op).apply(fill)
         // A request that failed changes nothing, and the native side logs it.
-        NoiseState.parse(Native.call(request.toString()))?.let { state = it }
+        NoiseState.parse(Native.call(request.toString()))?.let {
+            state = it.copy(quietenOthers = quietenOthers)
+        }
         if (state.playing) PlaybackService.start(context)
+        ducking.update(quietenOthers && state.playing)
     }
+
+    private const val QUIETEN_OTHERS = "quieten_others"
 }

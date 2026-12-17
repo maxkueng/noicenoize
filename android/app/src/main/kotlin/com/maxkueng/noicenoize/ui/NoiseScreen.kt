@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -62,7 +63,7 @@ fun NoiseScreen(state: NoiseState, actions: NoiseActions, visuals: VisualsSource
                 },
                 actions = {
                     SleepTimer(state, actions)
-                    MoreMenu(actions)
+                    MoreMenu(state, actions)
                 },
             )
         },
@@ -107,13 +108,18 @@ private fun NoAudio(why: String) {
 }
 
 @Composable
-private fun MoreMenu(actions: NoiseActions) {
+private fun MoreMenu(state: NoiseState, actions: NoiseActions) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) {
             Icon(painterResource(R.drawable.ic_more), stringResource(R.string.more))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.quieten_others)) },
+                onClick = { actions.quietenOthers(!state.quietenOthers) },
+                trailingIcon = { Checkbox(checked = state.quietenOthers, onCheckedChange = null) },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.reset, DEFAULT_PRESET)) },
                 onClick = {
