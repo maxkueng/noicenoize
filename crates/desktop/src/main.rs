@@ -1,4 +1,4 @@
-//! noicenoize for the Linux desktop.
+//! NoiceNoize for the Linux desktop.
 //!
 //! `--play` starts playing on launch. `NOICENOIZE_SCREENSHOT=out.png` saves
 //! a screenshot and quits (see `screenshot.rs`).
@@ -21,7 +21,7 @@ fn main() -> eframe::Result {
     let screenshot = std::env::var_os("NOICENOIZE_SCREENSHOT").map(PathBuf::from);
 
     let mut viewport = ViewportBuilder::default()
-        .with_title("noicenoize")
+        .with_title("NoiceNoize")
         .with_app_id("noicenoize");
     viewport = if screenshot.is_some() {
         // A fixed size, and a window type that tiling window managers leave alone.

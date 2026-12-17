@@ -6,12 +6,13 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// The app has one version, set in the Cargo workspace.
-val appVersion: String = Regex("""(?m)^version = "(\d+\.\d+\.\d+)"""")
-    .find(rootDir.resolve("../Cargo.toml").readText())
-    ?.groupValues?.get(1)
-    ?: error("No version found in Cargo.toml")
+// The Android app is released on its own, so it has its own version.
+val appVersion: String = providers.gradleProperty("noicenoize.version").get()
 val (major, minor, patch) = appVersion.split(".").map(String::toInt)
+
+// The key that release builds are signed with comes from the environment:
+// see "Releases" in CONTRIBUTING.md. Without it they come out unsigned.
+val releaseKeystore: String? = providers.environmentVariable("NOICENOIZE_KEYSTORE").orNull
 
 // The ABIs the Rust library is built for, and so the ones the APK supports.
 val rustAbis = providers.gradleProperty("noicenoize.abis").get().split(",").map(String::trim)
@@ -34,9 +35,26 @@ android {
         }
     }
 
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                fun env(name: String) = providers.environmentVariable(name).get()
+                storeFile = file(releaseKeystore)
+                storePassword = env("NOICENOIZE_KEYSTORE_PASSWORD")
+                keyAlias = env("NOICENOIZE_KEY_ALIAS")
+                keyPassword = env("NOICENOIZE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Strip the unused nine tenths of the libraries. The default
+            // rules keep what the native library calls by name.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 

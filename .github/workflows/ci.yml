@@ -23,22 +23,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Rust toolchain
-        run: |
-          rustup toolchain install stable --profile minimal -c clippy && rustup default stable
-          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-          cargo install cargo-ndk --locked
-      - name: Android NDK
-        run: |
-          ndk=$(sed -n 's/^ndk = "\(.*\)"/\1/p' android/gradle/libs.versions.toml)
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" > /dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/android-toolchain
       - name: Clippy
         run: cargo ndk --target arm64-v8a clippy --release --locked --package noicenoize-android -- -D warnings
-      # Gradle 8 can't run on the runner's default JDK 25.
       - name: Test and build APK
         working-directory: android
-        run: JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew testDebugUnitTest assembleDebug --console=plain
+        run: ./gradlew testDebugUnitTest assembleDebug --console=plain
       - uses: actions/upload-artifact@v7
         with:
           name: android-screenshots

@@ -1,0 +1,23 @@
+name: Android toolchain
+description: What the Android app needs to build - the Rust targets, cargo-ndk, the NDK and a JDK that Gradle runs on.
+
+runs:
+  using: composite
+  steps:
+    - name: Rust toolchain
+      shell: bash
+      run: |
+        rustup toolchain install stable --profile minimal -c clippy && rustup default stable
+        rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+        cargo install cargo-ndk --locked
+    - name: Android NDK
+      shell: bash
+      run: |
+        ndk=$(sed -n 's/^ndk = "\(.*\)"/\1/p' android/gradle/libs.versions.toml)
+        # Not `yes |`: steps here run with pipefail, and yes ends on a broken pipe.
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" < <(yes) > /dev/null
+        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+    # Gradle 8 can't run on the runner's default JDK 25.
+    - name: JDK 21
+      shell: bash
+      run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"

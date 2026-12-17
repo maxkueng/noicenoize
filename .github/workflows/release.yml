@@ -12,7 +12,7 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
-  appimage:
+  linux:
     needs: ci
     runs-on: ubuntu-latest
     steps:
@@ -27,18 +27,24 @@ jobs:
             exit 1
           fi
 
-      - name: Build AppImage
-        run: ./packaging/linux/build-appimage.sh
+      - name: Build AppImage and tarball
+        run: ./packaging/linux/build.sh
 
-      - name: Checksum
-        run: cd dist && sha256sum noicenoize-x86_64.AppImage > noicenoize-x86_64.AppImage.sha256 && cat noicenoize-x86_64.AppImage.sha256
+      - name: Checksums
+        run: |
+          cd dist
+          for file in noicenoize-x86_64.AppImage noicenoize-x86_64-linux.tar.gz; do
+            sha256sum "$file" > "$file.sha256" && cat "$file.sha256"
+          done
 
       - uses: actions/upload-artifact@v7
         with:
-          name: noicenoize-appimage
+          name: noicenoize-linux
           path: |
             dist/noicenoize-x86_64.AppImage
             dist/noicenoize-x86_64.AppImage.sha256
+            dist/noicenoize-x86_64-linux.tar.gz
+            dist/noicenoize-x86_64-linux.tar.gz.sha256
             dist/THIRD-PARTY-LICENSES.txt
 
       - name: Publish release
@@ -49,7 +55,9 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             dist/noicenoize-x86_64.AppImage \
             dist/noicenoize-x86_64.AppImage.sha256 \
+            dist/noicenoize-x86_64-linux.tar.gz \
+            dist/noicenoize-x86_64-linux.tar.gz.sha256 \
             dist/THIRD-PARTY-LICENSES.txt \
             LICENSE \
-            --title "noicenoize $GITHUB_REF_NAME" \
+            --title "NoiceNoize $GITHUB_REF_NAME" \
             --generate-notes
