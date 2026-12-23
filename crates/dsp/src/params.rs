@@ -84,6 +84,59 @@ impl Params {
     }
 }
 
+impl Params {
+    /// What shapes the sound, in one line, e.g.
+    /// `−5.1 dB/octave · low-pass 900 Hz · waves every 10 s`.
+    pub fn summary(&self) -> String {
+        let hz = |f: f64| {
+            if f < 1000.0 {
+                format!("{f:.0} Hz")
+            } else {
+                format!("{} kHz", (f / 100.0).round() / 10.0)
+            }
+        };
+        let db = |g: f64| format!("{}{:.0} dB", if g < 0.0 { '−' } else { '+' }, g.abs());
+        let slope = -self.color * 10.0 * 2f64.log10();
+        let mut parts = vec![if slope.abs() < 0.05 {
+            "flat".to_string()
+        } else {
+            format!(
+                "{}{:.1} dB/octave",
+                if slope < 0.0 { '−' } else { '+' },
+                slope.abs()
+            )
+        }];
+        if self.hp_on {
+            parts.push(format!("high-pass {}", hz(self.hp_hz)));
+        }
+        if self.lp_on {
+            parts.push(format!("low-pass {}", hz(self.lp_hz)));
+        }
+        if self.low_shelf_db.abs() >= 0.5 {
+            parts.push(format!("lows {}", db(self.low_shelf_db)));
+        }
+        if self.mid_db.abs() >= 0.5 {
+            parts.push(format!("{} {}", hz(self.mid_hz), db(self.mid_db)));
+        }
+        if self.high_shelf_db.abs() >= 0.5 {
+            parts.push(format!("highs {}", db(self.high_shelf_db)));
+        }
+        if self.waves_depth > 0.0 {
+            parts.push(format!("waves every {:.0} s", self.waves_period_s));
+        }
+        if self.drift_octaves > 0.0 {
+            parts.push("drifting".into());
+        }
+        if self.crackle_density > 0.0 && self.crackle_level > 0.0 {
+            parts.push("crackle".into());
+        }
+        if self.width < 0.995 {
+            parts.push(format!("width {:.0}%", self.width * 100.0));
+        }
+        parts.join(" · ")
+    }
+}
+
 /// Everyday name for a spectral slope `alpha` (power ∝ 1/f^alpha).
 pub fn color_name(alpha: f64) -> &'static str {
     match alpha {
@@ -103,6 +156,34 @@ pub fn db_to_gain(db: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn summary_names_what_is_on() {
+        let p = Params {
+            color: 1.7,
+            lp_hz: 900.0,
+            hp_on: false,
+            waves_depth: 0.85,
+            waves_period_s: 10.0,
+            ..Params::default()
+        };
+        assert_eq!(
+            p.summary(),
+            "−5.1 dB/octave · low-pass 900 Hz · waves every 10 s"
+        );
+        let flat = Params {
+            color: 0.0,
+            hp_on: false,
+            lp_hz: 1400.0,
+            mid_db: -6.0,
+            width: 0.5,
+            ..Params::default()
+        };
+        assert_eq!(
+            flat.summary(),
+            "flat · low-pass 1.4 kHz · 1 kHz −6 dB · width 50%"
+        );
+    }
 
     #[test]
     fn preset_matching_survives_slider_snapping() {

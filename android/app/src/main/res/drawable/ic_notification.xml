@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The curve of the app icon, for the status bar. -->
+<!-- The bars of the app icon, without their stripes, for the status bar. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="256"
-    android:viewportHeight="256">
+    android:viewportWidth="24"
+    android:viewportHeight="24">
     <group
-        android:translateX="-1"
-        android:translateY="-16">
+        android:scaleX="0.06250"
+        android:scaleY="0.06250"
+        android:translateX="-4.000"
+        android:translateY="-4.000">
         <path
-            android:pathData="M36,92 C52,70 64,74 78,88 S104,104 122,120 S160,150 184,176 S210,200 222,206"
-            android:strokeColor="#FFFFFF"
-            android:strokeLineCap="round"
-            android:strokeWidth="20" />
+            android:fillColor="#FFFFFF"
+            android:pathData="M115,96h0a19,19 0 0 1 19,19v282a19,19 0 0 1 -19,19h-0a19,19 0 0 1 -19,-19v-282a19,19 0 0 1 19,-19z M162,128h0a19,19 0 0 1 19,19v134a19,19 0 0 1 -19,19h-0a19,19 0 0 1 -19,-19v-134a19,19 0 0 1 19,-19z M209,166h0a19,19 0 0 1 19,19v126a19,19 0 0 1 -19,19h-0a19,19 0 0 1 -19,-19v-126a19,19 0 0 1 19,-19z M256,204h0a19,19 0 0 1 19,19v118a19,19 0 0 1 -19,19h-0a19,19 0 0 1 -19,-19v-118a19,19 0 0 1 19,-19z M303,242h0a19,19 0 0 1 19,19v109a19,19 0 0 1 -19,19h-0a19,19 0 0 1 -19,-19v-109a19,19 0 0 1 19,-19z M350,280h0a19,19 0 0 1 19,19v98a19,19 0 0 1 -19,19h-0a19,19 0 0 1 -19,-19v-98a19,19 0 0 1 19,-19z M397,96h0a19,19 0 0 1 19,19v282a19,19 0 0 1 -19,19h-0a19,19 0 0 1 -19,-19v-282a19,19 0 0 1 19,-19z" />
     </group>
 </vector>

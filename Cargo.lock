@@ -2049,6 +2049,7 @@ dependencies = [
  "log",
  "noicenoize-core",
  "noicenoize-dsp",
+ "pollster",
 ]
 
 [[package]]

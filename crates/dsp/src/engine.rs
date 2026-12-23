@@ -18,6 +18,63 @@ struct Channel {
     crackle_env: f64,
 }
 
+/// Swells and drift laid out in advance so that they repeat exactly after
+/// `len_s` seconds: a whole number of waves, and a drift that comes back to
+/// where it started.
+struct LoopPlan {
+    len_s: f64,
+    /// When each wave ends, in seconds from the start of the loop.
+    wave_ends: Vec<f64>,
+    /// Drift targets at equal intervals; after the last comes the first.
+    drift: Vec<f64>,
+    /// Frames rendered so far.
+    pos: u64,
+}
+
+impl LoopPlan {
+    fn new(p: &Params, len_s: f64, rng: &mut Rng) -> Self {
+        let period = p.waves_period_s.max(0.5);
+        let waves = ((len_s / period).round() as usize).max(1);
+        let lengths: Vec<f64> = (0..waves).map(|_| 0.8 + 0.4 * rng.unit()).collect();
+        let scale = len_s / lengths.iter().sum::<f64>();
+        let mut end = 0.0;
+        let mut wave_ends: Vec<f64> = lengths
+            .iter()
+            .map(|l| {
+                end += l * scale;
+                end
+            })
+            .collect();
+        wave_ends[waves - 1] = len_s;
+        let steps = ((len_s * p.drift_rate_hz.max(0.001)).round() as usize).max(1);
+        let drift = (0..steps).map(|_| rng.unit() * 2.0 - 1.0).collect();
+        Self {
+            len_s,
+            wave_ends,
+            drift,
+            pos: 0,
+        }
+    }
+
+    /// Phase of the current wave (0..1) and the drift (-1..1), `t` seconds in.
+    fn at(&self, t: f64) -> (f64, f64) {
+        let t = t.rem_euclid(self.len_s);
+        let i = self
+            .wave_ends
+            .partition_point(|&end| end <= t)
+            .min(self.wave_ends.len() - 1);
+        let start = if i == 0 { 0.0 } else { self.wave_ends[i - 1] };
+        let phase = (t - start) / (self.wave_ends[i] - start);
+
+        let n = self.drift.len();
+        let x = t / self.len_s * n as f64;
+        let k = (x as usize).min(n - 1);
+        let e = 0.5 - 0.5 * (PI * (x - k as f64)).cos();
+        let drift = self.drift[k] + (self.drift[(k + 1) % n] - self.drift[k]) * e;
+        (phase.clamp(0.0, 1.0), drift)
+    }
+}
+
 pub struct Engine {
     fs: f64,
     params: Params,
@@ -40,6 +97,7 @@ pub struct Engine {
     mod_amp_prev: f64,
     mod_amp: f64,
     block_pos: usize,
+    loop_plan: Option<LoopPlan>,
 }
 
 impl Engine {
@@ -74,6 +132,7 @@ impl Engine {
             mod_amp_prev: 1.0,
             mod_amp: 1.0,
             block_pos: 0,
+            loop_plan: None,
         };
         e.drift_next = e.rng_ctl.unit() * 2.0 - 1.0;
         e.update_modulation(0);
@@ -89,6 +148,14 @@ impl Engine {
         if redesign {
             self.design = Design::new(&p, self.fs);
         }
+    }
+
+    /// Makes the swells and the cutoff drift repeat exactly every `seconds`,
+    /// so that a rendering of that length can loop. Call before rendering.
+    pub fn set_loop(&mut self, seconds: f64) {
+        self.loop_plan = Some(LoopPlan::new(&self.params, seconds, &mut self.rng_ctl));
+        self.update_modulation(0);
+        self.mod_amp_prev = self.mod_amp;
     }
 
     pub fn set_gate(&mut self, g: f64) {
@@ -120,19 +187,16 @@ impl Engine {
         (0.5 - 0.5 * (2.0 * PI * p).cos()).powf(1.3)
     }
 
-    fn update_modulation(&mut self, frames: usize) {
+    /// Wave phase and drift when nothing has to repeat: each wave's length
+    /// and each drift target is drawn as it comes.
+    fn free_modulation(&mut self, dt: f64) -> (f64, f64) {
         let p = &self.params;
-        let dt = frames as f64 / self.fs;
-
         self.waves_phase += dt / self.waves_period.max(0.5);
         if self.waves_phase >= 1.0 {
             self.waves_phase -= 1.0;
             let jitter = 0.8 + 0.4 * self.rng_ctl.unit();
             self.waves_period = p.waves_period_s * jitter;
         }
-        let w = Self::waves_shape(self.waves_phase);
-        let depth = p.waves_depth.clamp(0.0, 1.0);
-
         self.drift_t += dt * p.drift_rate_hz.max(0.001);
         while self.drift_t >= 1.0 {
             self.drift_t -= 1.0;
@@ -141,6 +205,22 @@ impl Engine {
         }
         let e = 0.5 - 0.5 * (PI * self.drift_t).cos();
         let drift = self.drift_prev + (self.drift_next - self.drift_prev) * e;
+        (self.waves_phase, drift)
+    }
+
+    fn update_modulation(&mut self, frames: usize) {
+        let dt = frames as f64 / self.fs;
+
+        let (phase, drift) = match &mut self.loop_plan {
+            Some(plan) => {
+                plan.pos += frames as u64;
+                plan.at(plan.pos as f64 / self.fs)
+            }
+            None => self.free_modulation(dt),
+        };
+        let p = &self.params;
+        let w = Self::waves_shape(phase);
+        let depth = p.waves_depth.clamp(0.0, 1.0);
 
         self.mod_amp_prev = self.mod_amp;
         self.mod_amp = 1.0 - depth * 0.85 * (1.0 - w);
@@ -303,6 +383,44 @@ mod tests {
             ..Params::default()
         });
         assert!((rms / TARGET_RMS - 1.0).abs() < 0.08, "default: rms {rms}");
+    }
+
+    #[test]
+    fn a_loop_comes_round_exactly() {
+        let p = Params {
+            waves_depth: 1.0,
+            waves_period_s: 10.0,
+            drift_octaves: 1.0,
+            drift_rate_hz: 0.1,
+            ..Params::default()
+        };
+        let len = 127.0;
+        let plan = LoopPlan::new(&p, len, &mut Rng::new(7));
+        // A whole number of waves, none stretched out of its usual range.
+        assert_eq!(plan.wave_ends.len(), 13);
+        assert_eq!(*plan.wave_ends.last().unwrap(), len);
+        let mut start = 0.0;
+        for &end in &plan.wave_ends {
+            assert!((7.0..13.0).contains(&(end - start)), "{}", end - start);
+            start = end;
+        }
+        // The end runs into the start, and the next lap is the same as this one.
+        let (phase_end, drift_end) = plan.at(len - 1e-6);
+        let (phase_start, drift_start) = plan.at(1e-6);
+        assert!(phase_end > 0.999 && phase_start < 0.001);
+        assert!((drift_end - drift_start).abs() < 1e-4);
+        for t in [0.0, 3.3, 60.0, 126.9] {
+            let (a, b) = (plan.at(t), plan.at(t + len));
+            assert!((a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9);
+        }
+        // No jumps anywhere in between.
+        let mut prev = plan.at(0.0);
+        for i in 1..(len as usize * 100) {
+            let now = plan.at(i as f64 / 100.0);
+            let wave = (Engine::waves_shape(now.0) - Engine::waves_shape(prev.0)).abs();
+            assert!(wave < 0.02 && (now.1 - prev.1).abs() < 0.02, "at {i}");
+            prev = now;
+        }
     }
 
     #[test]
