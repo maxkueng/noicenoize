@@ -156,13 +156,16 @@ It does not draw ten hours. It makes one seamless loop of the sound, 20 minutes 
 | | |
 |---|---|
 | `--preset NAME` | The sound: a built-in preset or one of yours. Without it, what the app is set to now. |
-| `--hours N` | Length of the video. Default 10. YouTube takes up to 12. |
+| `--hours N` | Length of the video. Default 10. YouTube takes up to 12. Several, like `--hours 1,2,5,10`, make a video of each length from the same loop, which takes little longer than making one. |
 | `--loop-minutes N` | Length of the part that repeats. Default 20. |
 | `--fps N` | 24, 25, 30, 50 or 60. Default 30. |
 | `--height N` | Picture height: 1080 (default), 1440, 2160 … |
-| `-o FILE.mp4`, `--out FILE.mp4` | Where to write it. Default: the current folder, named after the preset and length. |
+| `--fade-out N` | The sound fades out over the last N seconds, so that it does not stop at once. Default 60; 0 for none. |
+| `--lossless` | Keep the sound exactly as it was made (FLAC) instead of compressing it (AAC). Joining is several times faster and the file a little bigger; not every player plays such a file. |
+| `-o FILE.mp4`, `--out FILE.mp4` | Where to write it. Default: the current folder, named after the preset and length. With several lengths, each gets its length in the name. |
+| `--thumbnail-only` | Make only the picture that goes with the video. |
 
-The sound is as loud as it can be without clipping, whatever volume the app is set to. The colors are the ones chosen under *Visuals* in the app. Expect roughly 25 MB per minute of video at 1080p, so about 15 GB for ten hours; the loop takes a few minutes to draw with a graphics card and much longer without one.
+A picture to go with the video, `ocean-10h.png`, is written next to it. The sound is as loud as it can be without clipping, whatever volume the app is set to. The colors are the ones chosen under *Visuals* in the app. Expect roughly 25 MB per minute of video at 1080p, so about 15 GB for ten hours; the loop takes a few minutes to draw with a graphics card and much longer without one.
 
 ### On Android
 
