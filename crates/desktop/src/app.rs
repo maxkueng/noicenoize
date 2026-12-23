@@ -95,7 +95,7 @@ impl eframe::App for NoiseApp {
             .update(self.session.shared(), params, self.session.sample_rate());
         let style = Style::of(&settings.look, params.color);
         let title = format!("{} · {}", settings.preset_name, color_name(params.color));
-        egui::CentralPanel::default_margins().show(ui, |ui| self.viz.show(ui, style, &title));
+        egui::CentralPanel::default_margins().show(ui, |ui| self.viz.show(ui, style, &title, None));
 
         let busy = self.session.playing() || self.viz.active() || self.export.busy();
         ctx.request_repaint_after(Duration::from_millis(if busy { 33 } else { 500 }));

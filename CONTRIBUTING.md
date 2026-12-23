@@ -15,6 +15,8 @@ A Cargo workspace. The sound and everything around it is shared; each platform h
 | `android/` | The Android app. Its interface is Kotlin with Jetpack Compose and Material 3. |
 | `packaging/` | The Linux release build (AppImage and tarball) and the license notices. |
 
+The video export (`crates/desktop/src/video`) uses neither a window nor a sound device: it renders a loop with `noicenoize_core::export::render`, feeds it to the same analysis and painters the app uses, and paints with egui into memory.
+
 An interface drives a `Session` (`crates/core/src/session.rs`): it edits the session's settings, and the session sees to the sound, the presets and saving. On Android the Kotlin side does this through JSON requests (`crates/android/src/bridge.rs`), each answered with the state to show.
 
 Built with [cpal](https://github.com/RustAudio/cpal) for audio, [egui](https://github.com/emilk/egui) for the desktop interface and [Jetpack Compose](https://developer.android.com/compose) for the Android one.

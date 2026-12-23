@@ -1,8 +1,9 @@
 //! Draws the measured spectrum over the one the settings are designed to give.
 
-use super::style::{LABEL, PANEL_BG, label_font, mix};
+use super::style::{PANEL_BG, mix};
 use super::{Scene, freq_x};
-use eframe::egui::{self, Align2, Color32, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
+use eframe::egui::text::LayoutJob;
+use eframe::egui::{self, Align, Align2, Color32, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use noicenoize_core::analysis::{DB_BOTTOM, DB_TOP, FREQ_TICKS, POINTS, Spectrum, freq_at};
 
 /// Below this width the legend would run into the title.
@@ -20,8 +21,8 @@ pub fn paint(spectrum: &Spectrum, ui: &egui::Ui, rect: Rect, plot_x: (f32, f32),
         plot.top() + plot.height() * ((DB_TOP - db) / (DB_TOP - DB_BOTTOM)).clamp(0.0, 1.0)
     };
     let grid = Stroke::new(1.0, Color32::from_gray(30));
-    let label = LABEL;
-    let font = label_font();
+    let label = scene.style.label;
+    let font = scene.style.label_font();
 
     for (f, t) in FREQ_TICKS {
         if f > scene.f_max {
@@ -91,21 +92,38 @@ pub fn paint(spectrum: &Spectrum, ui: &egui::Ui, rect: Rect, plot_x: (f32, f32),
         4.0,
     ));
 
-    painter.text(
-        pos2(plot.right() - 4.0, plot.top() + 4.0),
+    let st = scene.style;
+    let inset = (st.title_size * 0.3).round();
+    let corner = pos2(plot.right() - inset, plot.top() + inset);
+    let title = painter.text(
+        corner,
         Align2::RIGHT_TOP,
         scene.title,
-        FontId::proportional(15.0),
-        Color32::from_gray(215),
+        FontId::proportional(st.title_size),
+        st.title,
     );
-    if plot.width() >= LEGEND_MIN_WIDTH {
-        painter.text(
-            pos2(plot.right() - 4.0, plot.top() + 24.0),
-            Align2::RIGHT_TOP,
-            "glow: measured · faint: peaks · dashed: designed",
-            font.clone(),
-            label,
-        );
+    let below = pos2(corner.x, title.bottom() + 1.0);
+    match scene.caption {
+        Some(caption) => {
+            let mut job = LayoutJob::simple(
+                caption.to_owned(),
+                st.label_font(),
+                mix(label, st.title, 0.4),
+                plot.width() * 0.75,
+            );
+            job.halign = Align::RIGHT;
+            painter.galley(below, painter.layout_job(job), label);
+        }
+        None if plot.width() >= LEGEND_MIN_WIDTH => {
+            painter.text(
+                below,
+                Align2::RIGHT_TOP,
+                "glow: measured · faint: peaks · dashed: designed",
+                font.clone(),
+                label,
+            );
+        }
+        None => {}
     }
     painter.text(
         pos2(rect.left() + 8.0, plot.bottom() + 4.0),

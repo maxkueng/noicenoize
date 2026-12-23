@@ -1,6 +1,6 @@
 //! Draws the last 30 seconds of the spectrum, newest on top.
 
-use super::style::{LABEL, PANEL_BG, heat, label_font};
+use super::style::{PANEL_BG, heat};
 use super::{Scene, freq_x};
 use eframe::egui::{
     self, Align2, Color32, ColorImage, Rect, Stroke, TextureHandle, TextureOptions, pos2,
@@ -59,8 +59,8 @@ impl WaterfallView {
                 painter.line_segment([pos2(x, plot.top()), pos2(x, plot.bottom())], grid);
             }
         }
-        let label = LABEL;
-        let font = label_font();
+        let label = scene.style.label;
+        let font = scene.style.label_font();
         let secs = ROWS as f64 * ROW_SECS;
         for (frac, t) in [
             (0.0, "now".to_string()),

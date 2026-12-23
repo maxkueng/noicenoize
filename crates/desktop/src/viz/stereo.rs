@@ -1,9 +1,9 @@
 //! Draws the stereo field as a fading cloud, with level and correlation meters.
 
-use super::style::{LABEL, PANEL_BG, Style, label_font, mix};
+use super::style::{PANEL_BG, Style, mix};
 use eframe::egui::{
-    self, Align2, Color32, ColorImage, FontId, Mesh, Rect, Shape, Stroke, TextureHandle,
-    TextureOptions, pos2, vec2,
+    self, Align2, Color32, ColorImage, Mesh, Rect, Shape, Stroke, TextureHandle, TextureOptions,
+    pos2, vec2,
 };
 use noicenoize_core::analysis::StereoField;
 use noicenoize_core::analysis::stereo::{CLOUD, CLOUD_SPAN};
@@ -45,8 +45,8 @@ impl StereoView {
         let tint = st.tint;
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 8.0, PANEL_BG);
-        let label = LABEL;
-        let font = label_font();
+        let label = st.label;
+        let font = st.label_font();
 
         let area = Rect::from_min_max(
             rect.min + vec2(10.0, 10.0),
@@ -146,7 +146,7 @@ impl StereoView {
                 pos2(bar_r + 6.0, bar.center().y),
                 Align2::LEFT_CENTER,
                 txt,
-                FontId::monospace(11.0),
+                st.number_font(),
                 label,
             );
             y += 16.0;
@@ -175,7 +175,7 @@ impl StereoView {
             pos2(bar_r + 6.0, bar.center().y),
             Align2::LEFT_CENTER,
             format!("{:+.2}", corr),
-            FontId::monospace(11.0),
+            st.number_font(),
             label,
         );
         painter.text(

@@ -66,7 +66,8 @@ pub fn file_name(preset: &str, minutes: f64) -> String {
     format!("{}-{}min-{now}.wav", slug(preset), minutes.round() as u64)
 }
 
-fn slug(name: &str) -> String {
+/// `name` as part of a file name: lower-case letters, digits and dashes.
+pub fn slug(name: &str) -> String {
     let slug: String = name
         .to_lowercase()
         .chars()
@@ -121,6 +122,68 @@ impl Sink {
     }
 }
 
+/// Seconds of the end that a seamless loop blends into its start.
+const CROSSFADE_SECS: usize = 3;
+
+/// Renders `seconds` of `params` from start to end, as fast as it goes.
+/// `out` gets it in interleaved stereo pieces, with how much is done (0 to 1).
+///
+/// With `seamless_loop` the result can repeat without a seam: swells and
+/// drift are laid out to come round exactly at the end, and the noise of
+/// the last few seconds is crossfaded into what came just before the start.
+pub fn render(
+    params: &Params,
+    sample_rate: u32,
+    seconds: f64,
+    seamless_loop: bool,
+    cancel: &AtomicBool,
+    mut out: impl FnMut(&[f32], f64) -> Result<(), String>,
+) -> Result<(), String> {
+    let fs = sample_rate as usize;
+    let total = (seconds * fs as f64) as usize;
+    let mut engine = Engine::new(*params, fs as f64);
+    engine.set_gate(1.0);
+    let xfade = if seamless_loop {
+        engine.set_loop(total as f64 / fs as f64);
+        (CROSSFADE_SECS * fs).min(total / 4)
+    } else {
+        0
+    };
+    engine.preroll(4.0);
+
+    let mut head = vec![0f32; xfade * 2];
+    engine.render(&mut head, 1.0);
+
+    let mut buf = vec![0f32; 4096 * 2];
+    let body = total - xfade;
+    let mut done = 0usize;
+    while done < body {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("cancelled".into());
+        }
+        let n = (body - done).min(4096);
+        engine.render(&mut buf[..n * 2], 1.0);
+        done += n;
+        out(&buf[..n * 2], done as f64 / total.max(1) as f64)?;
+    }
+
+    let mut tail = vec![0f32; xfade * 2];
+    engine.render(&mut tail, 1.0);
+    for (i, (t, h)) in tail
+        .as_chunks_mut::<2>()
+        .0
+        .iter_mut()
+        .zip(head.as_chunks::<2>().0)
+        .enumerate()
+    {
+        let th = 0.5 * std::f64::consts::PI * (i as f64 + 0.5) / xfade as f64;
+        let (fade_in, fade_out) = (th.sin() as f32, th.cos() as f32);
+        t[0] = t[0] * fade_out + h[0] * fade_in;
+        t[1] = t[1] * fade_out + h[1] * fade_in;
+    }
+    out(&tail, 1.0)
+}
+
 fn run(req: &Request, job: &Job) -> Result<(), String> {
     let fs = req.sample_rate;
     let spec = hound::WavSpec {
@@ -142,50 +205,21 @@ fn run(req: &Request, job: &Job) -> Result<(), String> {
         rng: Rng::new(seed()),
     };
 
-    let mut engine = Engine::new(req.params, fs as f64);
-    engine.set_gate(1.0);
-    engine.preroll(4.0);
-
-    let total = (req.seconds * fs as f64) as usize;
-    let xfade = if req.seamless_loop {
-        (3 * fs as usize).min(total / 4)
-    } else {
-        0
-    };
-
-    let mut head = vec![0f32; xfade * 2];
-    engine.render(&mut head, 1.0);
-
-    let mut buf = vec![0f32; 4096 * 2];
-    let body = total - xfade;
-    let mut done = 0usize;
-    while done < body {
-        if job.cancel.load(Ordering::Relaxed) {
-            return Err("cancelled".into());
-        }
-        let n = (body - done).min(4096);
-        engine.render(&mut buf[..n * 2], 1.0);
-        for &x in &buf[..n * 2] {
-            sink.write(x).map_err(|e| e.to_string())?;
-        }
-        done += n;
-        job.progress.store(
-            (done as f64 / total as f64 * 1000.0) as u32,
-            Ordering::Relaxed,
-        );
-    }
-
-    let mut tail = vec![0f32; xfade * 2];
-    engine.render(&mut tail, 1.0);
-    for i in 0..xfade {
-        let th = 0.5 * std::f64::consts::PI * (i as f64 + 0.5) / xfade as f64;
-        let (fade_in, fade_out) = (th.sin() as f32, th.cos() as f32);
-        for c in 0..2 {
-            let k = i * 2 + c;
-            sink.write(tail[k] * fade_out + head[k] * fade_in)
-                .map_err(|e| e.to_string())?;
-        }
-    }
+    render(
+        &req.params,
+        fs,
+        req.seconds,
+        req.seamless_loop,
+        &job.cancel,
+        |chunk, done| {
+            for &x in chunk {
+                sink.write(x).map_err(|e| e.to_string())?;
+            }
+            job.progress
+                .store((done * 1000.0) as u32, Ordering::Relaxed);
+            Ok(())
+        },
+    )?;
 
     sink.w.finalize().map_err(|e| e.to_string())?;
     job.progress.store(1000, Ordering::Relaxed);
@@ -201,6 +235,53 @@ mod tests {
         assert_eq!(slug("Deep Red (YT 6h)"), "deep-red--yt-6h-");
         assert_eq!(slug("…"), "noise");
         assert!(file_name("Ocean", 59.6).starts_with("ocean-60min-"));
+    }
+
+    #[test]
+    fn swells_come_round_at_the_end_of_a_loop() {
+        // White noise, so that loudness over a short stretch is steady
+        // enough to read the swell from.
+        let params = Params {
+            color: 0.0,
+            hp_on: false,
+            lp_on: false,
+            waves_depth: 1.0,
+            waves_period_s: 5.0,
+            ..Params::default()
+        };
+        let mut s = Vec::new();
+        render(
+            &params,
+            48000,
+            31.0,
+            true,
+            &AtomicBool::new(false),
+            |x, _| {
+                s.extend_from_slice(x);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(s.len(), 48000 * 31 * 2);
+
+        // Loudness in steps of 50 ms. Going round the end, it never changes
+        // faster than it does anywhere else in a swell.
+        let step = 2400 * 2;
+        let level: Vec<f32> = s
+            .chunks_exact(step)
+            .map(|v| (v.iter().map(|x| x * x).sum::<f32>() / step as f32).sqrt())
+            .collect();
+        let loudest = level.iter().cloned().fold(0.0, f32::max);
+        let jump = |a: f32, b: f32| (a - b).abs() / loudest;
+        let inside = level
+            .windows(2)
+            .map(|w| jump(w[0], w[1]))
+            .fold(0.0, f32::max);
+        let across = jump(level[level.len() - 1], level[0]);
+        assert!(
+            across <= inside,
+            "{across} across the seam, {inside} inside"
+        );
     }
 
     #[test]

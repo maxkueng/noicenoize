@@ -5,12 +5,6 @@ use noicenoize_core::look::{self, Look};
 
 /// Background of each visual's panel.
 pub const PANEL_BG: Color32 = Color32::from_rgb(11, 11, 14);
-/// Axis labels and captions.
-pub const LABEL: Color32 = Color32::from_gray(110);
-
-pub fn label_font() -> FontId {
-    FontId::proportional(11.0)
-}
 
 impl Style {
     /// The colors for `look` and noise of slope `alpha`.
@@ -39,6 +33,11 @@ pub struct Style {
     pub hot: Color32,
     pub glow: f32,
     pub waterfall_gamma: f32,
+    /// Axis labels and captions.
+    pub label: Color32,
+    pub label_size: f32,
+    pub title: Color32,
+    pub title_size: f32,
 }
 
 impl Style {
@@ -48,7 +47,31 @@ impl Style {
             hot: mix(tint, Color32::WHITE, 0.55),
             glow: 1.0,
             waterfall_gamma: 1.3,
+            label: Color32::from_gray(110),
+            label_size: 11.0,
+            title: Color32::from_gray(215),
+            title_size: 15.0,
         }
+    }
+
+    /// Larger, brighter text: a video is mostly watched small.
+    pub fn for_video(self) -> Self {
+        Self {
+            label: Color32::from_gray(150),
+            label_size: 13.0,
+            title: Color32::from_gray(240),
+            title_size: 26.0,
+            ..self
+        }
+    }
+
+    pub fn label_font(&self) -> FontId {
+        FontId::proportional(self.label_size)
+    }
+
+    /// For numbers that change, so they don't jitter sideways.
+    pub fn number_font(&self) -> FontId {
+        FontId::monospace(self.label_size)
     }
 }
 

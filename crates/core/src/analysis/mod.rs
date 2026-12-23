@@ -63,9 +63,24 @@ impl Analyzer {
             .map_or(0.016, |t| (now - t).as_secs_f64())
             .clamp(0.0, 0.25);
         self.last_update = Some(now);
-        self.f_max = f_max(fs);
-
         shared.snapshot(&mut self.left, &mut self.right);
+        self.analyse(params, fs, dt);
+    }
+
+    /// The same without a sound device or a clock, for rendering ahead of
+    /// time: `left` and `right` are the output since the last call, `dt`
+    /// seconds of it.
+    pub fn feed(&mut self, left: &[f32], right: &[f32], params: &Params, fs: f64, dt: f64) {
+        for (scope, new) in [(&mut self.left, left), (&mut self.right, right)] {
+            let new = &new[new.len().saturating_sub(SCOPE_LEN)..];
+            scope.copy_within(new.len().., 0);
+            scope[SCOPE_LEN - new.len()..].copy_from_slice(new);
+        }
+        self.analyse(params, fs, dt);
+    }
+
+    fn analyse(&mut self, params: &Params, fs: f64, dt: f64) {
+        self.f_max = f_max(fs);
         self.spectrum.analyse(&self.left, fs, self.f_max, dt);
         self.spectrum.set_design(params, fs, self.f_max);
         self.waterfall.push(self.spectrum.now(), dt);

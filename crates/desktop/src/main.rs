@@ -6,6 +6,7 @@
 mod app;
 mod screenshot;
 mod ui;
+mod video;
 mod viz;
 
 use app::NoiseApp;
@@ -16,6 +17,23 @@ use std::path::PathBuf;
 fn main() -> eframe::Result {
     log::set_logger(&StderrLog).expect("no other logger is installed");
     log::set_max_level(log::LevelFilter::Warn);
+
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("export-video") => {
+            let (settings_file, export_dir) = paths();
+            if let Err(e) = video::run(&args[1..], settings_file.as_deref(), &export_dir) {
+                eprintln!("{e}\n\n{}", video::USAGE);
+                std::process::exit(1);
+            }
+            return Ok(());
+        }
+        Some("--help" | "-h") => {
+            println!("noicenoize [--play]\n\n{}", video::USAGE);
+            return Ok(());
+        }
+        _ => {}
+    }
 
     let autoplay = std::env::args().any(|a| a == "--play");
     let screenshot = std::env::var_os("NOICENOIZE_SCREENSHOT").map(PathBuf::from);

@@ -12,3 +12,4 @@ noicenoize-dsp.workspace = true
 eframe.workspace = true
 image.workspace = true
 log.workspace = true
+pollster.workspace = true

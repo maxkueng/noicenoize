@@ -29,9 +29,10 @@ A colored-noise generator for Linux and Android. You shape the noise yourself, f
   - Colors follow the noise color, or choose one of 9 palettes or your own colors.
 - **Sleep timer** that fades out over the last minute.
 - **WAV export.** 16-bit (dithered), 24-bit or 32-bit float, at 44.1 to 96 kHz, up to 12 hours. Optional seamless loop with crossfaded ends.
+- **Video export.** A video of a sound with its visuals, hours long, made in minutes: for YouTube and the like.
 - **Output picker** that lists your real devices (headphones, speakers, HDMI) by name.
 
-The Android app has the same sound, controls, presets, visuals and sleep timer. It doesn't have the color options for the visuals or WAV export yet.
+The Android app has the same sound, controls, presets, visuals and sleep timer. It doesn't have the color options for the visuals or the WAV and video export yet.
 
 ## Install on Linux
 
@@ -135,6 +136,31 @@ Press play, pick a preset, then change whatever you like. Every change is heard 
 | `noicenoize --play` | Start playing on launch |
 
 Settings and your own presets are saved in `~/.config/noicenoize/state.json`. Exports go to `~/Music/noicenoize/`.
+
+A WAV exported as a seamless loop repeats without a seam, swells and drift included: they are laid out so that the end runs into the start.
+
+### Making a video
+
+`noicenoize export-video` makes a video of a sound with its visuals, without recording anything. It needs [ffmpeg](https://ffmpeg.org) installed.
+
+```sh
+noicenoize export-video --preset Ocean --hours 10
+```
+
+That writes `~/Music/noicenoize/ocean-10h.mp4`: ten hours at 1080p, with the preset's name and settings in the picture.
+
+It does not draw ten hours. It makes one seamless loop of the sound, 20 minutes unless you say otherwise, draws the visuals from it, and repeats that to the length you asked for. Sound and picture both run through the repeat without a seam.
+
+| | |
+|---|---|
+| `--preset NAME` | The sound: a built-in preset or one of yours. Without it, what the app is set to now. |
+| `--hours N` | Length of the video. Default 10. YouTube takes up to 12. |
+| `--loop-minutes N` | Length of the part that repeats. Default 20. |
+| `--fps N` | 24, 25, 30, 50 or 60. Default 30. |
+| `--height N` | Picture height: 1080 (default), 1440, 2160 … |
+| `FILE.mp4` | Where to write it, instead of the export folder. |
+
+The colors are the ones chosen under *Visuals* in the app. Expect roughly 25 MB per minute of video at 1080p, so about 15 GB for ten hours; the loop takes a few minutes to draw with a graphics card and much longer without one.
 
 ### On Android
 

@@ -21,6 +21,8 @@ const GAP: f32 = 8.0;
 struct Scene<'a> {
     style: Style,
     title: &'a str,
+    /// A line under the title. Without one, the spectrum explains its lines there.
+    caption: Option<&'a str>,
     f_max: f64,
 }
 
@@ -47,13 +49,26 @@ impl Viz {
         self.analyzer.update(shared, params, fs);
     }
 
+    /// The same from sound rendered ahead of time: `left` and `right` are
+    /// what came since the last call, `dt` seconds of it.
+    pub fn feed(&mut self, left: &[f32], right: &[f32], params: &Params, fs: f64, dt: f64) {
+        self.analyzer.feed(left, right, params, fs, dt);
+    }
+
+    /// For a frame that was fed but is not painted: what adapts a little
+    /// with every painted frame adapts here too.
+    pub fn skip_frame(&mut self) {
+        self.analyzer.stereo.cloud_image();
+    }
+
     /// Paints into all the space `ui` has left: spectrum above waterfall on
     /// the left, stereo field down the right.
-    pub fn show(&mut self, ui: &mut egui::Ui, style: Style, title: &str) {
+    pub fn show(&mut self, ui: &mut egui::Ui, style: Style, title: &str, caption: Option<&str>) {
         let (rect, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
         let scene = Scene {
             style,
             title,
+            caption,
             f_max: self.analyzer.f_max(),
         };
         let side = (rect.width() * 0.28).clamp(200.0, 320.0);
