@@ -29,12 +29,16 @@ Makes a video of a sound with its visuals, for example for YouTube.
 Needs ffmpeg.
 
   --preset NAME        the sound; without it, what the app is set to now
-  --hours N            length of the video (default 10)
+  --hours N            length of the video (default 10). Several, like
+                       1,2,5,10, make a video of each from the same loop
   --loop-minutes N     length of the part that repeats (default 20)
   --fps N              frames per second: 24, 25, 30, 50 or 60 (default 30)
   --height N           picture height in pixels, 16:9 (default 1080)
+  --fade-out N         the sound fades out over the last N seconds
+                       (default 60; 0 for none)
   -o, --out FILE.mp4   where to write it (default: here, named after the
-                       preset and length, like ocean-10h.mp4)
+                       preset and length, like ocean-10h.mp4). With several
+                       lengths, each gets its length in the name
   --thumbnail-only     make the thumbnail and not the video
 
 A thumbnail for the video is written next to it, like ocean-10h.png.";
@@ -54,16 +58,23 @@ const MARGIN: i8 = 8;
 struct Job {
     title: String,
     caption: String,
-    /// The two lines of words on the thumbnail.
-    thumbnail: [String; 2],
     thumbnail_only: bool,
     params: Params,
     style: Style,
-    total_secs: f64,
     loop_secs: u64,
     fps: u32,
     size: [u32; 2],
+    /// The sound fades out over this much of each video's end.
+    fade_secs: f64,
+    /// One for each length asked for, all made from the same loop.
+    videos: Vec<Video>,
+}
+
+struct Video {
+    total_secs: f64,
     out: PathBuf,
+    /// The two lines of words on the thumbnail.
+    thumbnail: [String; 2],
 }
 
 /// Runs the command. `args` are those after `export-video`.
@@ -79,27 +90,22 @@ pub fn run(args: &[String], settings_file: Option<&Path>) -> Result<(), String> 
     {
         return Err("ffmpeg was not found; install it to export video".into());
     }
-    if let Some(dir) = job.out.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for video in &job.videos {
+        if let Some(dir) = video.out.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
     }
-    let parts = job.out.with_extension("parts");
+    let parts = job.videos[0].out.with_extension("parts");
     std::fs::create_dir_all(&parts).map_err(|e| format!("{}: {e}", parts.display()))?;
     let result = export_video(&job, &parts);
     let _ = std::fs::remove_dir_all(&parts);
-    if result.is_err() {
-        let _ = std::fs::remove_file(&job.out);
-    }
-    result?;
-    if !job.thumbnail_only {
-        eprintln!("{}", job.out.display());
-    }
-    eprintln!("{}", job.out.with_extension("png").display());
-    Ok(())
+    result
 }
 
 fn parse(args: &[String], settings_file: Option<&Path>) -> Result<Job, String> {
     let settings = settings_file.map(Settings::load).unwrap_or_default();
-    let (mut hours, mut loop_minutes, mut fps, mut height) = (10.0, 20.0, 30u32, 1080u32);
+    let (mut loop_minutes, mut fps, mut height) = (20.0, 30u32, 1080u32);
+    let (mut hours, mut fade_secs) = (vec![10.0], 60.0);
     let mut preset = None;
     let mut out = None;
     let mut thumbnail_only = false;
@@ -116,7 +122,13 @@ fn parse(args: &[String], settings_file: Option<&Path>) -> Result<Job, String> {
         }
         match arg.as_str() {
             "--preset" => preset = Some(value("a preset's name")?.clone()),
-            "--hours" => hours = number(arg, value("a number")?)?,
+            "--hours" => {
+                hours = value("a number")?
+                    .split(',')
+                    .map(|n| number(arg, n.trim()))
+                    .collect::<Result<_, _>>()?
+            }
+            "--fade-out" => fade_secs = number(arg, value("a number of seconds")?)?,
             "--loop-minutes" => loop_minutes = number(arg, value("a number")?)?,
             "--fps" => fps = number(arg, value("a number")?)?,
             "--height" => height = number(arg, value("a number")?)?,
@@ -153,8 +165,11 @@ fn parse(args: &[String], settings_file: Option<&Path>) -> Result<Job, String> {
         }
     };
 
-    if !(hours > 0.0 && hours <= 24.0) {
+    if hours.iter().any(|&h| !(h > 0.0 && h <= 24.0)) {
         return Err("--hours must be more than 0 and at most 24".into());
+    }
+    if !(0.0..=600.0).contains(&fade_secs) {
+        return Err("--fade-out must be between 0 and 600 seconds".into());
     }
     if !(1.0..=120.0).contains(&loop_minutes) {
         return Err("--loop-minutes must be between 1 and 120".into());
@@ -165,30 +180,50 @@ fn parse(args: &[String], settings_file: Option<&Path>) -> Result<Job, String> {
     if !(360..=4320).contains(&height) || height % 2 != 0 {
         return Err("--height must be an even number between 360 and 4320".into());
     }
-    if hours > 12.0 {
+    if hours.iter().any(|&h| h > 12.0) {
         eprintln!("note: YouTube takes videos of up to 12 hours");
     }
+    hours.sort_by(f64::total_cmp);
+    hours.dedup();
 
-    let total_secs = (hours * 3600.0_f64).round();
-    let loop_secs = ((loop_minutes * 60.0_f64).round()).min(total_secs).max(1.0) as u64;
-    let length = if hours >= 1.0 {
-        format!("{hours}h")
-    } else {
-        format!("{:.0}min", hours * 60.0)
-    };
-    let out = out.unwrap_or_else(|| PathBuf::from(format!("{}-{length}.mp4", export::slug(&name))));
+    // The loop is no longer than the shortest video.
+    let shortest = (hours[0] * 3600.0_f64).round();
+    let loop_secs = ((loop_minutes * 60.0_f64).round()).min(shortest).max(1.0) as u64;
+    let several = hours.len() > 1;
+    let videos = hours
+        .iter()
+        .map(|&hours| {
+            let length = if hours >= 1.0 {
+                format!("{hours}h")
+            } else {
+                format!("{:.0}min", hours * 60.0)
+            };
+            let file = match &out {
+                None => PathBuf::from(format!("{}-{length}.mp4", export::slug(&name))),
+                Some(out) if several => {
+                    let stem = out.file_stem().unwrap_or_default().to_string_lossy();
+                    out.with_file_name(format!("{stem}-{length}.mp4"))
+                }
+                Some(out) => out.clone(),
+            };
+            Video {
+                total_secs: (hours * 3600.0_f64).round(),
+                out: file,
+                thumbnail: thumbnail_words(&name, params.color, hours),
+            }
+        })
+        .collect();
     Ok(Job {
         title: format!("{name} · {}", color_name(params.color)),
         caption: params.summary(),
-        thumbnail: thumbnail_words(&name, params.color, hours),
         thumbnail_only,
         params,
         style: Style::of(&settings.look, params.color).for_video(),
-        total_secs,
         loop_secs,
         fps,
         size: [(height * 16 / 9).next_multiple_of(2), height],
-        out,
+        fade_secs,
+        videos,
     })
 }
 
@@ -224,31 +259,60 @@ fn export_video(job: &Job, parts: &Path) -> Result<(), String> {
     if job.thumbnail_only {
         eprintln!("{}: the thumbnail", job.title);
     } else {
+        let lengths: Vec<String> = job.videos.iter().map(|v| clock(v.total_secs)).collect();
         eprintln!(
             "{}: {} of sound, then its picture, repeated to {}",
             job.title,
             clock(job.loop_secs as f64),
-            clock(job.total_secs)
+            lengths.join(", ")
         );
     }
     let peak = render_sound(job, &sound)?;
     let gain_db = PEAK_DB - 20.0 * peak.max(1e-6).log10();
-    let [title, line] = &job.thumbnail;
-    let png = job.out.with_extension("png");
-    thumbnail::write(&sound, SAMPLE_RATE, job.style.tint, title, line, &png)?;
-    if job.thumbnail_only {
-        return Ok(());
+    if !job.thumbnail_only {
+        render_picture(job, &sound, gain_db, &picture)?;
     }
-    render_picture(job, &sound, gain_db, &picture)?;
+    for video in &job.videos {
+        if !job.thumbnail_only {
+            let joined = join(job, video, &sound, &picture, gain_db);
+            if joined.is_err() {
+                let _ = std::fs::remove_file(&video.out);
+            }
+            joined?;
+            eprintln!("{}", video.out.display());
+        }
+        let [title, line] = &video.thumbnail;
+        let png = video.out.with_extension("png");
+        thumbnail::write(&sound, SAMPLE_RATE, job.style.tint, title, line, &png)?;
+        eprintln!("{}", png.display());
+    }
+    Ok(())
+}
 
+/// Repeats the loop to the length of `video`: the picture as it is, the
+/// sound encoded over the whole length, so that no repeat can be heard.
+fn join(
+    job: &Job,
+    video: &Video,
+    sound: &Path,
+    picture: &Path,
+    gain_db: f64,
+) -> Result<(), String> {
     progress("joining", 0.0);
-    let repeats = (job.total_secs / job.loop_secs as f64).ceil() as u64;
+    let repeats = (video.total_secs / job.loop_secs as f64).ceil() as u64;
     let again = (repeats - 1).to_string();
+    let mut filter = format!("volume={gain_db:.3}dB");
+    // Sound that stops at once can wake whoever fell asleep to it.
+    let fade = job.fade_secs.min(video.total_secs / 2.0);
+    if fade > 0.0 {
+        let from = video.total_secs - fade;
+        filter += &format!(",afade=t=out:st={from}:d={fade}:curve=cub");
+    }
     let mut ffmpeg = Command::new("ffmpeg")
         .args(["-y", "-loglevel", "error", "-nostats"])
         .args(["-progress", "pipe:1"])
         .args(["-stream_loop", &again, "-i"])
-        .arg(&picture)
+        .arg(picture)
         .args(["-stream_loop", &again])
         .args([
             "-f",
@@ -259,13 +323,13 @@ fn export_video(job: &Job, parts: &Path) -> Result<(), String> {
             "2",
             "-i",
         ])
-        .arg(&sound)
+        .arg(sound)
         .args(["-map", "0:v", "-map", "1:a", "-c:v", "copy"])
-        .args(["-af", &format!("volume={gain_db:.3}dB")])
+        .args(["-af", &filter])
         .args(["-c:a", "aac", "-b:a", "320k"])
-        .args(["-t", &job.total_secs.to_string()])
+        .args(["-t", &video.total_secs.to_string()])
         .args(["-movflags", "+faststart"])
-        .arg(&job.out)
+        .arg(&video.out)
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|e| format!("ffmpeg: {e}"))?;
@@ -275,7 +339,7 @@ fn export_video(job: &Job, parts: &Path) -> Result<(), String> {
         if let Some(micros) = line.strip_prefix("out_time_us=") {
             let secs = micros.trim().parse::<f64>().unwrap_or(0.0) / 1e6;
             // The last percent is for moving the index to the front of the file.
-            progress("joining", (secs / job.total_secs).clamp(0.0, 0.99));
+            progress("joining", (secs / video.total_secs).clamp(0.0, 0.99));
         }
     }
     let status = ffmpeg.wait().map_err(|e| format!("ffmpeg: {e}"))?;
@@ -422,5 +486,43 @@ fn clock(secs: f64) -> String {
         format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
     } else {
         format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn job(args: &[&str]) -> Result<Job, String> {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        parse(&args, None)
+    }
+
+    #[test]
+    fn several_lengths_share_a_loop_and_are_named_apart() {
+        let job = job(&["--preset", "ocean", "--hours", "10,1,0.5,1"]).unwrap();
+        let names: Vec<_> = job.videos.iter().map(|v| v.out.to_str().unwrap()).collect();
+        assert_eq!(names, ["ocean-30min.mp4", "ocean-1h.mp4", "ocean-10h.mp4"]);
+        assert_eq!(job.videos[1].total_secs, 3600.0);
+        assert_eq!(job.videos[0].thumbnail[1], "BROWN NOISE · 30 MINUTES");
+        assert_eq!(job.videos[1].thumbnail[1], "BROWN NOISE · 1 HOUR");
+        // No longer than the shortest video.
+        assert_eq!(job.loop_secs, 20 * 60);
+    }
+
+    #[test]
+    fn a_named_file_is_kept_for_one_length_and_numbered_for_several() {
+        let one = job(&["--hours", "2", "-o", "videos/sea.mp4"]).unwrap();
+        assert_eq!(one.videos[0].out, PathBuf::from("videos/sea.mp4"));
+        let two = job(&["--hours", "1,2", "-o", "videos/sea.mp4"]).unwrap();
+        assert_eq!(two.videos[0].out, PathBuf::from("videos/sea-1h.mp4"));
+        assert_eq!(two.videos[1].out, PathBuf::from("videos/sea-2h.mp4"));
+    }
+
+    #[test]
+    fn bad_lengths_are_refused() {
+        assert!(job(&["--hours", "1,x"]).is_err());
+        assert!(job(&["--hours", "0"]).is_err());
+        assert!(job(&["--fade-out", "-1"]).is_err());
     }
 }
