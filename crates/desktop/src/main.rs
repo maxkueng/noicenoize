@@ -21,8 +21,8 @@ fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("export-video") => {
-            let (settings_file, export_dir) = paths();
-            if let Err(e) = video::run(&args[1..], settings_file.as_deref(), &export_dir) {
+            let (settings_file, _) = paths();
+            if let Err(e) = video::run(&args[1..], settings_file.as_deref()) {
                 eprintln!("{e}\n\n{}", video::USAGE);
                 std::process::exit(1);
             }

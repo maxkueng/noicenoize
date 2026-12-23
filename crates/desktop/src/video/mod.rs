@@ -22,7 +22,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 pub const USAGE: &str = "\
-noicenoize export-video [options] [FILE.mp4]
+noicenoize export-video [options]
 
 Makes a video of a sound with its visuals, for example for YouTube.
 Needs ffmpeg.
@@ -32,8 +32,8 @@ Needs ffmpeg.
   --loop-minutes N     length of the part that repeats (default 20)
   --fps N              frames per second: 24, 25, 30, 50 or 60 (default 30)
   --height N           picture height in pixels, 16:9 (default 1080)
-
-Without FILE the video goes to the export folder, named after the preset.";
+  -o, --out FILE.mp4   where to write it (default: here, named after the
+                       preset and length, like ocean-10h.mp4)";
 
 /// Everything is rendered at this rate; it is what video sound uses.
 const SAMPLE_RATE: u32 = 48000;
@@ -57,8 +57,8 @@ struct Job {
 }
 
 /// Runs the command. `args` are those after `export-video`.
-pub fn run(args: &[String], settings_file: Option<&Path>, export_dir: &Path) -> Result<(), String> {
-    let job = parse(args, settings_file, export_dir)?;
+pub fn run(args: &[String], settings_file: Option<&Path>) -> Result<(), String> {
+    let job = parse(args, settings_file)?;
     if Command::new("ffmpeg")
         .arg("-version")
         .stdout(Stdio::null())
@@ -83,7 +83,7 @@ pub fn run(args: &[String], settings_file: Option<&Path>, export_dir: &Path) -> 
     Ok(())
 }
 
-fn parse(args: &[String], settings_file: Option<&Path>, export_dir: &Path) -> Result<Job, String> {
+fn parse(args: &[String], settings_file: Option<&Path>) -> Result<Job, String> {
     let settings = settings_file.map(Settings::load).unwrap_or_default();
     let (mut hours, mut loop_minutes, mut fps, mut height) = (10.0, 20.0, 30u32, 1080u32);
     let mut preset = None;
@@ -105,9 +105,9 @@ fn parse(args: &[String], settings_file: Option<&Path>, export_dir: &Path) -> Re
             "--loop-minutes" => loop_minutes = number(arg, value("a number")?)?,
             "--fps" => fps = number(arg, value("a number")?)?,
             "--height" => height = number(arg, value("a number")?)?,
+            "-o" | "--out" => out = Some(PathBuf::from(value("a file name")?)),
             flag if flag.starts_with('-') => return Err(format!("unknown option {flag}")),
-            file if out.is_none() => out = Some(PathBuf::from(file)),
-            extra => return Err(format!("unexpected {extra:?}")),
+            other => return Err(format!("unexpected {other:?}; the file goes after -o")),
         }
     }
 
@@ -160,8 +160,7 @@ fn parse(args: &[String], settings_file: Option<&Path>, export_dir: &Path) -> Re
     } else {
         format!("{:.0}min", hours * 60.0)
     };
-    let out =
-        out.unwrap_or_else(|| export_dir.join(format!("{}-{length}.mp4", export::slug(&name))));
+    let out = out.unwrap_or_else(|| PathBuf::from(format!("{}-{length}.mp4", export::slug(&name))));
     Ok(Job {
         title: format!("{name} · {}", color_name(params.color)),
         caption: params.summary(),

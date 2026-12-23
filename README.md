@@ -147,7 +147,7 @@ A WAV exported as a seamless loop repeats without a seam, swells and drift inclu
 noicenoize export-video --preset Ocean --hours 10
 ```
 
-That writes `~/Music/noicenoize/ocean-10h.mp4`: ten hours at 1080p, with the preset's name and settings in the picture.
+That writes `ocean-10h.mp4` into the folder you are in: ten hours at 1080p, with the preset's name and settings in the picture.
 
 It does not draw ten hours. It makes one seamless loop of the sound, 20 minutes unless you say otherwise, draws the visuals from it, and repeats that to the length you asked for. Sound and picture both run through the repeat without a seam.
 
@@ -158,7 +158,7 @@ It does not draw ten hours. It makes one seamless loop of the sound, 20 minutes 
 | `--loop-minutes N` | Length of the part that repeats. Default 20. |
 | `--fps N` | 24, 25, 30, 50 or 60. Default 30. |
 | `--height N` | Picture height: 1080 (default), 1440, 2160 … |
-| `FILE.mp4` | Where to write it, instead of the export folder. |
+| `-o FILE.mp4`, `--out FILE.mp4` | Where to write it. Default: the current folder, named after the preset and length. |
 
 The colors are the ones chosen under *Visuals* in the app. Expect roughly 25 MB per minute of video at 1080p, so about 15 GB for ten hours; the loop takes a few minutes to draw with a graphics card and much longer without one.
 
