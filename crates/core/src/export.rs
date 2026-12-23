@@ -249,28 +249,33 @@ mod tests {
             waves_period_s: 5.0,
             ..Params::default()
         };
-        let mut s = Vec::new();
-        render(
-            &params,
-            48000,
-            31.0,
-            true,
-            &AtomicBool::new(false),
-            |x, _| {
-                s.extend_from_slice(x);
-                Ok(())
-            },
-        )
-        .unwrap();
-        assert_eq!(s.len(), 48000 * 31 * 2);
-
-        // Loudness in steps of 50 ms. Going round the end, it never changes
-        // faster than it does anywhere else in a swell.
+        // Loudness in steps of 50 ms, averaged over several takes: the noise
+        // is different in each and evens out, the swell is the same in all.
+        const TAKES: usize = 16;
         let step = 2400 * 2;
-        let level: Vec<f32> = s
-            .chunks_exact(step)
-            .map(|v| (v.iter().map(|x| x * x).sum::<f32>() / step as f32).sqrt())
-            .collect();
+        let mut power = vec![0.0f32; 31 * 20];
+        for _ in 0..TAKES {
+            let mut s = Vec::new();
+            render(
+                &params,
+                48000,
+                31.0,
+                true,
+                &AtomicBool::new(false),
+                |x, _| {
+                    s.extend_from_slice(x);
+                    Ok(())
+                },
+            )
+            .unwrap();
+            assert_eq!(s.len(), 48000 * 31 * 2);
+            for (sum, v) in power.iter_mut().zip(s.chunks_exact(step)) {
+                *sum += v.iter().map(|x| x * x).sum::<f32>() / step as f32;
+            }
+        }
+        // Going round the end, the loudness never changes faster than it
+        // does anywhere else in a swell.
+        let level: Vec<f32> = power.iter().map(|p| (p / TAKES as f32).sqrt()).collect();
         let loudest = level.iter().cloned().fold(0.0, f32::max);
         let jump = |a: f32, b: f32| (a - b).abs() / loudest;
         let inside = level
