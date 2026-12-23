@@ -92,9 +92,10 @@ pub fn paint(spectrum: &Spectrum, ui: &egui::Ui, rect: Rect, plot_x: (f32, f32),
         4.0,
     ));
 
-    let st = scene.style;
     let inset = (st.title_size * 0.3).round();
     let corner = pos2(plot.right() - inset, plot.top() + inset);
+    // Filled in below, once the size of the text is known.
+    let backing = painter.add(Shape::Noop);
     let title = painter.text(
         corner,
         Align2::RIGHT_TOP,
@@ -112,7 +113,14 @@ pub fn paint(spectrum: &Spectrum, ui: &egui::Ui, rect: Rect, plot_x: (f32, f32),
                 plot.width() * 0.75,
             );
             job.halign = Align::RIGHT;
-            painter.galley(below, painter.layout_job(job), label);
+            let galley = painter.layout_job(job);
+            // The curves can run through here; keep the words readable.
+            let text = title.union(galley.rect.translate(below.to_vec2()));
+            painter.set(
+                backing,
+                Shape::rect_filled(text.expand(inset), 6.0, PANEL_BG.gamma_multiply(0.8)),
+            );
+            painter.galley(below, galley, label);
         }
         None if plot.width() >= LEGEND_MIN_WIDTH => {
             painter.text(

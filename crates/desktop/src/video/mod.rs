@@ -12,7 +12,7 @@ use eframe::egui;
 use noicenoize_core::export;
 use noicenoize_core::presets;
 use noicenoize_core::settings::Settings;
-use noicenoize_dsp::{Params, color_name};
+use noicenoize_dsp::{Params, color_name, db_to_gain};
 use offscreen::Offscreen;
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -41,6 +41,9 @@ const SAMPLE_RATE: u32 = 48000;
 /// frame, so the waterfall is already full of what leads up to it.
 const WARM_UP_SECS: u64 = 35;
 /// Around the visuals, as the app's window has it.
+/// The loudest moment of the video comes this close to full scale. The
+/// volume the app is set to plays no part: whoever watches has their own.
+const PEAK_DB: f64 = -2.0;
 const BACKGROUND: egui::Color32 = egui::Color32::from_gray(27);
 const MARGIN: i8 = 8;
 
@@ -184,8 +187,9 @@ fn export_video(job: &Job, parts: &Path) -> Result<(), String> {
         clock(job.loop_secs as f64),
         clock(job.total_secs)
     );
-    render_sound(job, &sound)?;
-    render_picture(job, &sound, &picture)?;
+    let peak = render_sound(job, &sound)?;
+    let gain_db = PEAK_DB - 20.0 * peak.max(1e-6).log10();
+    render_picture(job, &sound, gain_db, &picture)?;
 
     progress("joining", 1.0);
     let repeats = (job.total_secs / job.loop_secs as f64).ceil() as u64;
@@ -206,6 +210,7 @@ fn export_video(job: &Job, parts: &Path) -> Result<(), String> {
         ])
         .arg(&sound)
         .args(["-map", "0:v", "-map", "1:a", "-c:v", "copy"])
+        .args(["-af", &format!("volume={gain_db:.3}dB")])
         .args(["-c:a", "aac", "-b:a", "320k"])
         .args(["-t", &job.total_secs.to_string()])
         .args(["-movflags", "+faststart"])
@@ -219,10 +224,12 @@ fn export_video(job: &Job, parts: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The loop's sound, as raw 32-bit float stereo.
-fn render_sound(job: &Job, path: &Path) -> Result<(), String> {
+/// Writes the loop's sound as raw 32-bit float stereo, at the volume the
+/// settings have. Returns its highest peak (1 is full scale).
+fn render_sound(job: &Job, path: &Path) -> Result<f64, String> {
     let io = |e: std::io::Error| format!("{}: {e}", path.display());
     let mut file = BufWriter::new(File::create(path).map_err(io)?);
+    let mut peak = 0f32;
     export::render(
         &job.params,
         SAMPLE_RATE,
@@ -231,6 +238,7 @@ fn render_sound(job: &Job, path: &Path) -> Result<(), String> {
         &AtomicBool::new(false),
         |chunk, done| {
             for x in chunk {
+                peak = peak.max(x.abs());
                 file.write_all(&x.to_le_bytes()).map_err(io)?;
             }
             progress("sound", done);
@@ -239,12 +247,17 @@ fn render_sound(job: &Job, path: &Path) -> Result<(), String> {
     )?;
     file.flush().map_err(io)?;
     eprintln!();
-    Ok(())
+    Ok(peak as f64)
 }
 
-/// The loop's picture: draws every frame from the sound and has ffmpeg
-/// encode them.
-fn render_picture(job: &Job, sound: &Path, path: &Path) -> Result<(), String> {
+/// The loop's picture: draws every frame from the sound, turned up by
+/// `gain_db` as it will be in the video, and has ffmpeg encode them.
+fn render_picture(job: &Job, sound: &Path, gain_db: f64, path: &Path) -> Result<(), String> {
+    let gain = db_to_gain(gain_db) as f32;
+    let params = Params {
+        volume_db: job.params.volume_db + gain_db,
+        ..job.params
+    };
     let fs = SAMPLE_RATE as u64;
     let step = (fs / job.fps as u64) as usize;
     let dt = 1.0 / job.fps as f64;
@@ -259,10 +272,10 @@ fn render_picture(job: &Job, sound: &Path, path: &Path) -> Result<(), String> {
     let mut listen = |sound: &mut BufReader<File>, viz: &mut Viz| -> Result<(), String> {
         sound.read_exact(&mut bytes).map_err(io)?;
         for (i, frame) in bytes.as_chunks::<8>().0.iter().enumerate() {
-            left[i] = f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]);
-            right[i] = f32::from_le_bytes([frame[4], frame[5], frame[6], frame[7]]);
+            left[i] = gain * f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]);
+            right[i] = gain * f32::from_le_bytes([frame[4], frame[5], frame[6], frame[7]]);
         }
-        viz.feed(&left, &right, &job.params, fs as f64, dt);
+        viz.feed(&left, &right, &params, fs as f64, dt);
         Ok(())
     };
 

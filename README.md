@@ -160,7 +160,7 @@ It does not draw ten hours. It makes one seamless loop of the sound, 20 minutes 
 | `--height N` | Picture height: 1080 (default), 1440, 2160 … |
 | `-o FILE.mp4`, `--out FILE.mp4` | Where to write it. Default: the current folder, named after the preset and length. |
 
-The colors are the ones chosen under *Visuals* in the app. Expect roughly 25 MB per minute of video at 1080p, so about 15 GB for ten hours; the loop takes a few minutes to draw with a graphics card and much longer without one.
+The sound is as loud as it can be without clipping, whatever volume the app is set to. The colors are the ones chosen under *Visuals* in the app. Expect roughly 25 MB per minute of video at 1080p, so about 15 GB for ten hours; the loop takes a few minutes to draw with a graphics card and much longer without one.
 
 ### On Android
 
