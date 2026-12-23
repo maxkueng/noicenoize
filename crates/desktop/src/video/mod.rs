@@ -15,7 +15,7 @@ use noicenoize_core::settings::Settings;
 use noicenoize_dsp::{Params, color_name, db_to_gain};
 use offscreen::Offscreen;
 use std::fs::File;
-use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::AtomicBool;
@@ -191,11 +191,12 @@ fn export_video(job: &Job, parts: &Path) -> Result<(), String> {
     let gain_db = PEAK_DB - 20.0 * peak.max(1e-6).log10();
     render_picture(job, &sound, gain_db, &picture)?;
 
-    progress("joining", 1.0);
+    progress("joining", 0.0);
     let repeats = (job.total_secs / job.loop_secs as f64).ceil() as u64;
     let again = (repeats - 1).to_string();
-    let status = Command::new("ffmpeg")
+    let mut ffmpeg = Command::new("ffmpeg")
         .args(["-y", "-loglevel", "error", "-nostats"])
+        .args(["-progress", "pipe:1"])
         .args(["-stream_loop", &again, "-i"])
         .arg(&picture)
         .args(["-stream_loop", &again])
@@ -215,8 +216,20 @@ fn export_video(job: &Job, parts: &Path) -> Result<(), String> {
         .args(["-t", &job.total_secs.to_string()])
         .args(["-movflags", "+faststart"])
         .arg(&job.out)
-        .status()
+        .stdout(Stdio::piped())
+        .spawn()
         .map_err(|e| format!("ffmpeg: {e}"))?;
+    // ffmpeg reports how far into the video it is, a few times a second.
+    let report = BufReader::new(ffmpeg.stdout.take().expect("stdout is piped"));
+    for line in report.lines().map_while(Result::ok) {
+        if let Some(micros) = line.strip_prefix("out_time_us=") {
+            let secs = micros.trim().parse::<f64>().unwrap_or(0.0) / 1e6;
+            // The last percent is for moving the index to the front of the file.
+            progress("joining", (secs / job.total_secs).clamp(0.0, 0.99));
+        }
+    }
+    let status = ffmpeg.wait().map_err(|e| format!("ffmpeg: {e}"))?;
+    progress("joining", 1.0);
     eprintln!();
     if !status.success() {
         return Err("ffmpeg could not put the video together".into());

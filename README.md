@@ -149,6 +149,8 @@ noicenoize export-video --preset Ocean --hours 10
 
 That writes `ocean-10h.mp4` into the folder you are in: ten hours at 1080p, with the preset's name and settings in the picture.
 
+![A frame of the Ocean video](docs/video-ocean.png)
+
 It does not draw ten hours. It makes one seamless loop of the sound, 20 minutes unless you say otherwise, draws the visuals from it, and repeats that to the length you asked for. Sound and picture both run through the repeat without a seam.
 
 | | |
