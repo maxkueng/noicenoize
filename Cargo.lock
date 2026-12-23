@@ -2050,6 +2050,7 @@ dependencies = [
  "noicenoize-core",
  "noicenoize-dsp",
  "pollster",
+ "rustfft",
 ]
 
 [[package]]

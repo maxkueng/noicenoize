@@ -6,6 +6,7 @@
 //! length asked for. Twenty minutes are drawn; ten hours come out.
 
 mod offscreen;
+mod thumbnail;
 
 use crate::viz::{Style, Viz};
 use eframe::egui;
@@ -33,7 +34,10 @@ Needs ffmpeg.
   --fps N              frames per second: 24, 25, 30, 50 or 60 (default 30)
   --height N           picture height in pixels, 16:9 (default 1080)
   -o, --out FILE.mp4   where to write it (default: here, named after the
-                       preset and length, like ocean-10h.mp4)";
+                       preset and length, like ocean-10h.mp4)
+  --thumbnail-only     make the thumbnail and not the video
+
+A thumbnail for the video is written next to it, like ocean-10h.png.";
 
 /// Everything is rendered at this rate; it is what video sound uses.
 const SAMPLE_RATE: u32 = 48000;
@@ -50,6 +54,9 @@ const MARGIN: i8 = 8;
 struct Job {
     title: String,
     caption: String,
+    /// The two lines of words on the thumbnail.
+    thumbnail: [String; 2],
+    thumbnail_only: bool,
     params: Params,
     style: Style,
     total_secs: f64,
@@ -62,12 +69,13 @@ struct Job {
 /// Runs the command. `args` are those after `export-video`.
 pub fn run(args: &[String], settings_file: Option<&Path>) -> Result<(), String> {
     let job = parse(args, settings_file)?;
-    if Command::new("ffmpeg")
-        .arg("-version")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_err()
+    if !job.thumbnail_only
+        && Command::new("ffmpeg")
+            .arg("-version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_err()
     {
         return Err("ffmpeg was not found; install it to export video".into());
     }
@@ -82,7 +90,10 @@ pub fn run(args: &[String], settings_file: Option<&Path>) -> Result<(), String> 
         let _ = std::fs::remove_file(&job.out);
     }
     result?;
-    eprintln!("{}", job.out.display());
+    if !job.thumbnail_only {
+        eprintln!("{}", job.out.display());
+    }
+    eprintln!("{}", job.out.with_extension("png").display());
     Ok(())
 }
 
@@ -91,6 +102,7 @@ fn parse(args: &[String], settings_file: Option<&Path>) -> Result<Job, String> {
     let (mut hours, mut loop_minutes, mut fps, mut height) = (10.0, 20.0, 30u32, 1080u32);
     let mut preset = None;
     let mut out = None;
+    let mut thumbnail_only = false;
 
     let mut args = args.iter();
     while let Some(arg) = args.next() {
@@ -109,6 +121,7 @@ fn parse(args: &[String], settings_file: Option<&Path>) -> Result<Job, String> {
             "--fps" => fps = number(arg, value("a number")?)?,
             "--height" => height = number(arg, value("a number")?)?,
             "-o" | "--out" => out = Some(PathBuf::from(value("a file name")?)),
+            "--thumbnail-only" => thumbnail_only = true,
             flag if flag.starts_with('-') => return Err(format!("unknown option {flag}")),
             other => return Err(format!("unexpected {other:?}; the file goes after -o")),
         }
@@ -167,6 +180,8 @@ fn parse(args: &[String], settings_file: Option<&Path>) -> Result<Job, String> {
     Ok(Job {
         title: format!("{name} · {}", color_name(params.color)),
         caption: params.summary(),
+        thumbnail: thumbnail_words(&name, params.color, hours),
+        thumbnail_only,
         params,
         style: Style::of(&settings.look, params.color).for_video(),
         total_secs,
@@ -177,18 +192,53 @@ fn parse(args: &[String], settings_file: Option<&Path>) -> Result<Job, String> {
     })
 }
 
+/// The thumbnail's title and the line under it: the preset, then the kind
+/// of noise and the length. `Ocean` gives `Ocean` and `BROWN NOISE · 10 HOURS`.
+fn thumbnail_words(name: &str, color: f64, hours: f64) -> [String; 2] {
+    let amount = |n: f64, unit: &str| {
+        let n = (n * 10.0).round() / 10.0;
+        format!("{n} {unit}{}", if n == 1.0 { "" } else { "S" })
+    };
+    let length = if hours >= 1.0 {
+        amount(hours, "HOUR")
+    } else {
+        amount((hours * 60.0).round(), "MINUTE")
+    };
+    // "brown / red" is brown noise.
+    let kind = color_name(color).split(' ').next().unwrap_or_default();
+    if name.trim().is_empty() {
+        [format!("{kind} noise"), length]
+    } else if name.eq_ignore_ascii_case(kind) {
+        // "White" does not need "white noise" under it.
+        [name.to_string(), length]
+    } else {
+        let kind = kind.to_uppercase();
+        [name.to_string(), format!("{kind} NOISE · {length}")]
+    }
+}
+
 fn export_video(job: &Job, parts: &Path) -> Result<(), String> {
     let sound = parts.join("loop.f32");
     let picture = parts.join("loop.mp4");
 
-    eprintln!(
-        "{}: {} of sound, then its picture, repeated to {}",
-        job.title,
-        clock(job.loop_secs as f64),
-        clock(job.total_secs)
-    );
+    if job.thumbnail_only {
+        eprintln!("{}: the thumbnail", job.title);
+    } else {
+        eprintln!(
+            "{}: {} of sound, then its picture, repeated to {}",
+            job.title,
+            clock(job.loop_secs as f64),
+            clock(job.total_secs)
+        );
+    }
     let peak = render_sound(job, &sound)?;
     let gain_db = PEAK_DB - 20.0 * peak.max(1e-6).log10();
+    let [title, line] = &job.thumbnail;
+    let png = job.out.with_extension("png");
+    thumbnail::write(&sound, SAMPLE_RATE, job.style.tint, title, line, &png)?;
+    if job.thumbnail_only {
+        return Ok(());
+    }
     render_picture(job, &sound, gain_db, &picture)?;
 
     progress("joining", 0.0);
