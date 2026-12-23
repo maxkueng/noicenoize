@@ -19,7 +19,8 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::AtomicBool;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 
 pub const USAGE: &str = "\
@@ -272,13 +273,11 @@ fn export_video(job: &Job, parts: &Path) -> Result<(), String> {
     if !job.thumbnail_only {
         render_picture(job, &sound, gain_db, &picture)?;
     }
+    if !job.thumbnail_only {
+        join_all(job, &sound, &picture, gain_db)?;
+    }
     for video in &job.videos {
         if !job.thumbnail_only {
-            let joined = join(job, video, &sound, &picture, gain_db);
-            if joined.is_err() {
-                let _ = std::fs::remove_file(&video.out);
-            }
-            joined?;
             eprintln!("{}", video.out.display());
         }
         let [title, line] = &video.thumbnail;
@@ -289,16 +288,65 @@ fn export_video(job: &Job, parts: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Joins every video, as many at a time as there are processors: encoding
+/// the sound is what takes the time, and one video keeps one processor busy.
+fn join_all(job: &Job, sound: &Path, picture: &Path, gain_db: f64) -> Result<(), String> {
+    let all: f64 = job.videos.iter().map(|v| v.total_secs).sum();
+    let done: Vec<AtomicU64> = job.videos.iter().map(|_| AtomicU64::new(0)).collect();
+    let report = |video: usize, secs: f64| {
+        done[video].store(secs as u64, Ordering::Relaxed);
+        let secs: u64 = done.iter().map(|d| d.load(Ordering::Relaxed)).sum();
+        // The last percent is for moving the index to the front of the file.
+        progress("joining", (secs as f64 / all).clamp(0.0, 0.99));
+    };
+    progress("joining", 0.0);
+    let at_once = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let numbered: Vec<(usize, &Video)> = job.videos.iter().enumerate().collect();
+    let mut result = Ok(());
+    for batch in numbered.chunks(at_once) {
+        let joined: Vec<Result<(), String>> = std::thread::scope(|scope| {
+            let report = &report;
+            let running: Vec<_> = batch
+                .iter()
+                .map(|&(n, video)| {
+                    scope.spawn(move || {
+                        join(job, video, sound, picture, gain_db, |secs| report(n, secs))
+                    })
+                })
+                .collect();
+            running
+                .into_iter()
+                .map(|thread| thread.join().unwrap_or(Err("joining stopped".into())))
+                .collect()
+        });
+        for (&(_, video), joined) in batch.iter().zip(joined) {
+            if joined.is_err() {
+                let _ = std::fs::remove_file(&video.out);
+                result = result.and(joined);
+            }
+        }
+        if result.is_err() {
+            break;
+        }
+    }
+    if result.is_ok() {
+        progress("joining", 1.0);
+    }
+    eprintln!();
+    result
+}
+
 /// Repeats the loop to the length of `video`: the picture as it is, the
 /// sound encoded over the whole length, so that no repeat can be heard.
+/// Tells `report` how many seconds of the video are written.
 fn join(
     job: &Job,
     video: &Video,
     sound: &Path,
     picture: &Path,
     gain_db: f64,
+    report: impl Fn(f64),
 ) -> Result<(), String> {
-    progress("joining", 0.0);
     let repeats = (video.total_secs / job.loop_secs as f64).ceil() as u64;
     let again = (repeats - 1).to_string();
     let mut filter = format!("volume={gain_db:.3}dB");
@@ -334,17 +382,14 @@ fn join(
         .spawn()
         .map_err(|e| format!("ffmpeg: {e}"))?;
     // ffmpeg reports how far into the video it is, a few times a second.
-    let report = BufReader::new(ffmpeg.stdout.take().expect("stdout is piped"));
-    for line in report.lines().map_while(Result::ok) {
+    let output = BufReader::new(ffmpeg.stdout.take().expect("stdout is piped"));
+    for line in output.lines().map_while(Result::ok) {
         if let Some(micros) = line.strip_prefix("out_time_us=") {
-            let secs = micros.trim().parse::<f64>().unwrap_or(0.0) / 1e6;
-            // The last percent is for moving the index to the front of the file.
-            progress("joining", (secs / video.total_secs).clamp(0.0, 0.99));
+            report(micros.trim().parse::<f64>().unwrap_or(0.0) / 1e6);
         }
     }
     let status = ffmpeg.wait().map_err(|e| format!("ffmpeg: {e}"))?;
-    progress("joining", 1.0);
-    eprintln!();
+    report(video.total_secs);
     if !status.success() {
         return Err("ffmpeg could not put the video together".into());
     }
@@ -465,16 +510,15 @@ fn render_picture(job: &Job, sound: &Path, gain_db: f64, path: &Path) -> Result<
 
 /// One line on stderr that is written over as the work goes on.
 fn progress(what: &str, done: f64) {
-    thread_local! {
-        static LAST: std::cell::Cell<Option<(Instant, u32)>> = const { std::cell::Cell::new(None) };
-    }
+    static LAST: Mutex<Option<(Instant, u32)>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     let percent = (done * 100.0) as u32;
     let now = Instant::now();
-    let due = LAST.get().is_none_or(|(at, shown)| {
+    let due = last.is_none_or(|(at, shown)| {
         shown != percent && (now - at).as_millis() >= 200 || percent < shown
     });
     if due || done >= 1.0 {
-        LAST.set(Some((now, percent)));
+        *last = Some((now, percent));
         eprint!("\r  {what:8} {percent:3}%");
     }
 }
