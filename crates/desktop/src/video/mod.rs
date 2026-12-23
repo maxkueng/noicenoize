@@ -37,6 +37,8 @@ Needs ffmpeg.
   --height N           picture height in pixels, 16:9 (default 1080)
   --fade-out N         the sound fades out over the last N seconds
                        (default 60; 0 for none)
+  --lossless           keep the sound exactly as made (FLAC) instead of
+                       compressing it (AAC)
   -o, --out FILE.mp4   where to write it (default: here, named after the
                        preset and length, like ocean-10h.mp4). With several
                        lengths, each gets its length in the name
@@ -67,6 +69,8 @@ struct Job {
     size: [u32; 2],
     /// The sound fades out over this much of each video's end.
     fade_secs: f64,
+    /// The sound goes in as it is, not compressed.
+    lossless: bool,
     /// One for each length asked for, all made from the same loop.
     videos: Vec<Video>,
 }
@@ -110,6 +114,7 @@ fn parse(args: &[String], settings_file: Option<&Path>) -> Result<Job, String> {
     let mut preset = None;
     let mut out = None;
     let mut thumbnail_only = false;
+    let mut lossless = false;
 
     let mut args = args.iter();
     while let Some(arg) = args.next() {
@@ -135,6 +140,7 @@ fn parse(args: &[String], settings_file: Option<&Path>) -> Result<Job, String> {
             "--height" => height = number(arg, value("a number")?)?,
             "-o" | "--out" => out = Some(PathBuf::from(value("a file name")?)),
             "--thumbnail-only" => thumbnail_only = true,
+            "--lossless" => lossless = true,
             flag if flag.starts_with('-') => return Err(format!("unknown option {flag}")),
             other => return Err(format!("unexpected {other:?}; the file goes after -o")),
         }
@@ -224,6 +230,7 @@ fn parse(args: &[String], settings_file: Option<&Path>) -> Result<Job, String> {
         fps,
         size: [(height * 16 / 9).next_multiple_of(2), height],
         fade_secs,
+        lossless,
         videos,
     })
 }
@@ -356,6 +363,19 @@ fn join(
         let from = video.total_secs - fade;
         filter += &format!(",afade=t=out:st={from}:d={fade}:curve=cub");
     }
+    let codec: &[&str] = if job.lossless {
+        // Older ffmpeg wants to be told that FLAC in an MP4 is meant.
+        &[
+            "-c:a",
+            "flac",
+            "-sample_fmt",
+            "s16",
+            "-strict",
+            "experimental",
+        ]
+    } else {
+        &["-c:a", "aac", "-b:a", "320k"]
+    };
     let mut ffmpeg = Command::new("ffmpeg")
         .args(["-y", "-loglevel", "error", "-nostats"])
         .args(["-progress", "pipe:1"])
@@ -374,7 +394,7 @@ fn join(
         .arg(sound)
         .args(["-map", "0:v", "-map", "1:a", "-c:v", "copy"])
         .args(["-af", &filter])
-        .args(["-c:a", "aac", "-b:a", "320k"])
+        .args(codec)
         .args(["-t", &video.total_secs.to_string()])
         .args(["-movflags", "+faststart"])
         .arg(&video.out)
