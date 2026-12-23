@@ -18,12 +18,8 @@ use std::path::Path;
 /// What YouTube asks for.
 const W: usize = 1280;
 const H: usize = 720;
-/// The plot's edges.
-const LEFT: usize = 46;
-const RIGHT: usize = W - 46;
-const TOP: usize = 40;
-const BOTTOM: usize = H - 44;
-const COLUMNS: usize = RIGHT - LEFT;
+/// The plot fills the picture: one column of it for each of the picture's.
+const COLUMNS: usize = W;
 
 /// This much of the sound is measured.
 const LISTEN_SECS: usize = 40;
@@ -230,26 +226,23 @@ fn trace(spectra: &Spectra, rng: &mut Rng) -> (Vec<f32>, Vec<f32>) {
     let top = smooth.iter().fold(f32::MIN, |a, &b| a.max(b)) + 9.0;
     let end = smooth[COLUMNS * 93 / 100];
     let bottom = (end.min(top - 55.0) - 4.0).max(top - 118.0);
-    let (plot_top, plot_bottom) = (TOP as f32, BOTTOM as f32);
-    let row = |db: f32| {
-        let y = plot_top + (top - db) / (top - bottom) * (plot_bottom - plot_top);
-        y.clamp(plot_top - 20.0, plot_bottom)
-    };
+    let height = (H - 1) as f32;
+    let row = |db: f32| ((top - db) / (top - bottom) * height).clamp(0.0, height);
 
     let mut glow = vec![0f32; W * H];
     // A faint grid, as a measuring instrument has.
     for hz in [
         50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0f32,
     ] {
-        let x = LEFT + ((hz / 20.0).ln() / 1000f32.ln() * (COLUMNS - 1) as f32) as usize;
-        for y in TOP..BOTTOM {
+        let x = ((hz / 20.0).ln() / 1000f32.ln() * (COLUMNS - 1) as f32) as usize;
+        for y in 0..H {
             glow[y * W + x] += 0.035;
         }
     }
     let mut level = (bottom / 20.0).ceil() * 20.0;
     while level < top {
         let y = row(level) as usize;
-        for x in LEFT..RIGHT {
+        for x in 0..W {
             glow[y * W + x] += 0.035;
         }
         level += 20.0;
@@ -260,7 +253,7 @@ fn trace(spectra: &Spectra, rng: &mut Rng) -> (Vec<f32>, Vec<f32>) {
     for n in 0..shown {
         let moment = &spectra.moments[n * spectra.moments.len() / shown];
         for (c, &db) in moment.iter().enumerate() {
-            glow[row(db) as usize * W + LEFT + c] += 0.05;
+            glow[row(db) as usize * W + c] += 0.05;
         }
     }
 
@@ -270,16 +263,16 @@ fn trace(spectra: &Spectra, rng: &mut Rng) -> (Vec<f32>, Vec<f32>) {
     // Hairlines hang from the curve, each column with its own brightness.
     for (c, &from) in curve.iter().enumerate() {
         let hair = 0.35 + (rng.unit() as f32).powf(2.2) * 1.3;
-        for y in from.ceil() as usize..BOTTOM {
-            let depth = (y as f32 - from) / (plot_bottom - plot_top);
-            glow[y * W + LEFT + c] += hair * (0.22 * (-depth * 3.2).exp() + 0.035);
+        for y in from.ceil() as usize..H {
+            let depth = (y as f32 - from) / height;
+            glow[y * W + c] += hair * (0.22 * (-depth * 3.2).exp() + 0.035);
         }
     }
     // The curve itself.
     for c in 0..COLUMNS - 1 {
         let (a, b) = (curve[c] as usize, curve[c + 1] as usize);
         for y in a.min(b).saturating_sub(1)..(a.max(b) + 2).min(H) {
-            glow[y * W + LEFT + c] += 1.6;
+            glow[y * W + c] += 1.6;
         }
     }
     (glow, curve)
@@ -310,7 +303,7 @@ fn words(title: &str, line: &str, curve: &[f32]) -> Result<(Vec<f32>, Vec<f32>),
             let size = galley.size();
             let height = size.y + gap + LINE_SIZE;
 
-            let span = |x: f32| (x as usize).saturating_sub(LEFT).min(curve.len() - 1);
+            let span = |x: f32| (x as usize).min(curve.len() - 1);
             let under = &curve[span(WORDS_LEFT)..=span(WORDS_LEFT + size.x)];
             let share = |f: &dyn Fn(f32) -> bool| {
                 under.iter().filter(|&&y| f(y)).count() as f32 / under.len() as f32
