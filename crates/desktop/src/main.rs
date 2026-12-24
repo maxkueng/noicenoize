@@ -28,8 +28,20 @@ fn main() -> eframe::Result {
             }
             return Ok(());
         }
+        Some("export-cover") => {
+            let (settings_file, _) = paths();
+            if let Err(e) = video::cover::run(&args[1..], settings_file.as_deref()) {
+                eprintln!("{e}\n\n{}", video::cover::USAGE);
+                std::process::exit(1);
+            }
+            return Ok(());
+        }
         Some("--help" | "-h") => {
-            println!("noicenoize [--play]\n\n{}", video::USAGE);
+            println!(
+                "noicenoize [--play]\n\n{}\n\n{}",
+                video::USAGE,
+                video::cover::USAGE
+            );
             return Ok(());
         }
         _ => {}

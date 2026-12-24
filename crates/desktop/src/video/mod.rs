@@ -5,6 +5,7 @@
 //! it frame by frame, and `ffmpeg` encodes that and repeats it to the
 //! length asked for. Twenty minutes are drawn; ten hours come out.
 
+pub mod cover;
 mod offscreen;
 mod thumbnail;
 

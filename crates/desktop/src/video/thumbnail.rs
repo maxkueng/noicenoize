@@ -16,8 +16,8 @@ use std::io::Read;
 use std::path::Path;
 
 /// What YouTube asks for.
-const W: usize = 1280;
-const H: usize = 720;
+pub(super) const W: usize = 1280;
+pub(super) const H: usize = 720;
 /// The plot fills the picture: one column of it for each of the picture's.
 const COLUMNS: usize = W;
 
@@ -54,30 +54,12 @@ pub fn write(
     let (mut glow, curve) = trace(&spectra, &mut rng);
     let (title, line) = words(title, line, &curve)?;
 
-    // The title is smeared sideways, and each scan line has its own strength.
-    let smeared = blur_rows(&title, (TITLE_SIZE / 12.0) as usize);
-    let mut text = vec![0f32; W * H];
-    for y in 0..H {
-        let strength = 0.6 + 0.4 * rng.unit() as f32;
-        for x in 0..W {
-            let i = y * W + x;
-            text[i] = title[i].max(smeared[i] * 0.8) * strength + line[i] * 0.9;
-        }
-    }
-    // The trace steps back behind the words.
-    let mut shade: Vec<f32> = text.iter().map(|v| v.min(1.0)).collect();
-    blur(&mut shade, (TITLE_SIZE / 7.0) as usize);
+    let (text, shade) = lit(&title, &line, TITLE_SIZE, &mut rng);
     for (g, s) in glow.iter_mut().zip(&shade) {
-        *g *= 1.0 - (s * 1.7).min(0.85);
+        *g *= s;
     }
-
     scan_lines(&mut glow);
-    scan_lines(&mut text);
     let glow = bloom(&glow, &[(3, 0.55), (18, 0.5), (60, 0.25)]);
-    let text = bloom(
-        &text.iter().map(|v| v * 1.5).collect::<Vec<_>>(),
-        &[(3, 0.35 / 1.5), (16, 0.3 / 1.5)],
-    );
 
     let tint = [tint.r(), tint.g(), tint.b()].map(|c| c as f32 / 255.0);
     let brightest = tint.iter().fold(0.01f32, |a, &b| a.max(b));
@@ -90,7 +72,7 @@ pub fn write(
         let (dx, dy) = (x / (W as f32 / 2.0) - 1.0, y / (H as f32 / 2.0) - 1.0);
         let vignette = 1.0 - 0.35 * (dx * dx + dy * dy) / 2.0;
         let trace = (glow[i] * grain + floor).max(0.0) * 1.5 * vignette;
-        let words = 1.0 - (-(text[i] * grain).max(0.0) * 1.9).exp();
+        let words = exposed(text[i], grain);
         for c in 0..3 {
             // Like phosphor: what is bright turns pale.
             let lit = 1.0 - (-trace * hue[c].powf(1.6)).exp();
@@ -283,41 +265,67 @@ fn trace(spectra: &Spectra, rng: &mut Rng) -> (Vec<f32>, Vec<f32>) {
 /// the spectrum; if there is no body there, as with noise that rises, at
 /// the upper left.
 fn words(title: &str, line: &str, curve: &[f32]) -> Result<(Vec<f32>, Vec<f32>), String> {
+    let sizes = Sizes {
+        title: TITLE_SIZE,
+        line: LINE_SIZE,
+        left: WORDS_LEFT,
+        wrap: WORDS_WIDTH,
+    };
+    letters(title, line, &sizes, |width, height| {
+        let span = |x: f32| (x as usize).min(curve.len() - 1);
+        let under = &curve[span(WORDS_LEFT)..=span(WORDS_LEFT + width)];
+        let share = |f: &dyn Fn(f32) -> bool| {
+            under.iter().filter(|&&y| f(y)).count() as f32 / under.len() as f32
+        };
+        let low = WORDS_BOTTOM - height;
+        let inside_body = share(&|y| y < low);
+        let clear_above = share(&|y| y > WORDS_TOP + height);
+        if inside_body < 0.35 && clear_above > 0.8 {
+            WORDS_TOP
+        } else {
+            low
+        }
+    })
+}
+
+/// How large the words are and where their lines start and wrap.
+pub(super) struct Sizes {
+    pub title: f32,
+    pub line: f32,
+    pub left: f32,
+    pub wrap: f32,
+}
+
+/// Draws `title` in capitals and `line` under it, each as a picture of how
+/// much of every pixel the letters cover. `top` is asked where the words
+/// start, given the title's width and the height of both together.
+pub(super) fn letters(
+    title: &str,
+    line: &str,
+    sizes: &Sizes,
+    top: impl Fn(f32, f32) -> f32,
+) -> Result<(Vec<f32>, Vec<f32>), String> {
     let mut screen = Offscreen::new([W as u32, H as u32], 1.0)?;
     let title = title.to_uppercase();
-    let gap = LINE_SIZE * 0.55;
-    let mut line_at = pos2(WORDS_LEFT, 0.0);
+    let gap = sizes.line * 0.55;
+    let mut line_at = pos2(sizes.left, 0.0);
     let mut picture = |screen: &mut Offscreen, draw_title: bool| -> Result<Vec<f32>, String> {
         let mut pixels = Vec::with_capacity(W * H * 4);
         screen.frame(0.0, &mut pixels, |ui| {
             let painter = ui.painter();
             if !draw_title {
-                let font = FontId::monospace(LINE_SIZE);
+                let font = FontId::monospace(sizes.line);
                 painter.text(line_at, egui::Align2::LEFT_TOP, line, font, Color32::WHITE);
                 return;
             }
-            let font = FontId::proportional(TITLE_SIZE);
-            let mut job = LayoutJob::simple(title.clone(), font, Color32::WHITE, WORDS_WIDTH);
-            job.sections[0].format.line_height = Some(TITLE_SIZE * 0.92);
+            let font = FontId::proportional(sizes.title);
+            let mut job = LayoutJob::simple(title.clone(), font, Color32::WHITE, sizes.wrap);
+            job.sections[0].format.line_height = Some(sizes.title * 0.92);
             let galley = painter.layout_job(job);
             let size = galley.size();
-            let height = size.y + gap + LINE_SIZE;
-
-            let span = |x: f32| (x as usize).min(curve.len() - 1);
-            let under = &curve[span(WORDS_LEFT)..=span(WORDS_LEFT + size.x)];
-            let share = |f: &dyn Fn(f32) -> bool| {
-                under.iter().filter(|&&y| f(y)).count() as f32 / under.len() as f32
-            };
-            let low = WORDS_BOTTOM - height;
-            let inside_body = share(&|y| y < low);
-            let clear_above = share(&|y| y > WORDS_TOP + height);
-            let top = if inside_body < 0.35 && clear_above > 0.8 {
-                WORDS_TOP
-            } else {
-                low
-            };
-            line_at = pos2(WORDS_LEFT + 4.0, top + size.y + gap);
-            painter.galley(pos2(WORDS_LEFT, top), galley, Color32::WHITE);
+            let top = top(size.x, size.y + gap + sizes.line);
+            line_at = pos2(sizes.left + 4.0, top + size.y + gap);
+            painter.galley(pos2(sizes.left, top), galley, Color32::WHITE);
         })?;
         Ok(pixels
             .as_chunks::<4>()
@@ -329,10 +337,50 @@ fn words(title: &str, line: &str, curve: &[f32]) -> Result<(Vec<f32>, Vec<f32>),
     let mut title = picture(&mut screen, true)?;
     let mut line = picture(&mut screen, false)?;
     // The app's typeface is a light one; a thumbnail wants weight.
-    thicken(&mut title, 5);
+    thicken(
+        &mut title,
+        (sizes.title * 5.0 / TITLE_SIZE).round() as usize,
+    );
     blur(&mut title, 1);
     thicken(&mut line, 1);
     Ok((title, line))
+}
+
+/// The words as light, and how much of the picture behind stays (1 is all
+/// of it): smeared along the rows like a worn tube, each row with its own
+/// brightness, with scan lines and a small bloom.
+pub(super) fn lit(
+    title: &[f32],
+    line: &[f32],
+    title_size: f32,
+    rng: &mut Rng,
+) -> (Vec<f32>, Vec<f32>) {
+    let smeared = blur_rows(title, (title_size / 12.0) as usize);
+    let mut text = vec![0f32; W * H];
+    for y in 0..H {
+        let strength = 0.6 + 0.4 * rng.unit() as f32;
+        for x in 0..W {
+            let i = y * W + x;
+            text[i] = title[i].max(smeared[i] * 0.8) * strength + line[i] * 0.9;
+        }
+    }
+    // The picture is darker behind the words, so that they can be read.
+    let mut shade: Vec<f32> = text.iter().map(|v| v.min(1.0)).collect();
+    blur(&mut shade, (title_size / 7.0) as usize);
+    let stays = shade.iter().map(|s| 1.0 - (s * 1.7).min(0.85)).collect();
+
+    scan_lines(&mut text);
+    let text = bloom(
+        &text.iter().map(|v| v * 1.5).collect::<Vec<_>>(),
+        &[(3, 0.35 / 1.5), (16, 0.3 / 1.5)],
+    );
+    (text, stays)
+}
+
+/// How bright a pixel of the words comes out: far past full, so that the
+/// letters are solid and their edges hard.
+pub(super) fn exposed(text: f32, grain: f32) -> f32 {
+    1.0 - (-(text * grain).max(0.0) * 1.9).exp()
 }
 
 /// Every pixel becomes the brightest within `radius` of it.
@@ -357,7 +405,7 @@ fn thicken(picture: &mut [f32], radius: usize) {
 }
 
 /// Every third line is dimmer, as on a tube.
-fn scan_lines(picture: &mut [f32]) {
+pub(super) fn scan_lines(picture: &mut [f32]) {
     for (y, row) in picture.chunks_mut(W).enumerate() {
         if y % 3 == 2 {
             row.iter_mut().for_each(|v| *v *= 0.55);
@@ -366,7 +414,7 @@ fn scan_lines(picture: &mut [f32]) {
 }
 
 /// The picture plus blurred copies of itself: `(radius, strength)` each.
-fn bloom(picture: &[f32], halos: &[(usize, f32)]) -> Vec<f32> {
+pub(super) fn bloom(picture: &[f32], halos: &[(usize, f32)]) -> Vec<f32> {
     let mut out = picture.to_vec();
     for &(radius, strength) in halos {
         let mut halo = picture.to_vec();
@@ -379,7 +427,7 @@ fn bloom(picture: &[f32], halos: &[(usize, f32)]) -> Vec<f32> {
 }
 
 /// A soft blur: three passes of a box, along rows and along columns.
-fn blur(picture: &mut [f32], radius: usize) {
+pub(super) fn blur(picture: &mut [f32], radius: usize) {
     let reach = (radius as f32 * 1.2).max(1.0) as usize;
     let mut column = vec![0f32; H];
     for _ in 0..3 {
@@ -425,7 +473,7 @@ fn box_blur(line: &mut [f32], reach: usize) {
 }
 
 /// Close enough to a bell curve for film grain.
-fn gaussian(rng: &mut Rng) -> f32 {
+pub(super) fn gaussian(rng: &mut Rng) -> f32 {
     ((0..4).map(|_| rng.unit()).sum::<f64>() - 2.0) as f32 * 3f32.sqrt()
 }
 
