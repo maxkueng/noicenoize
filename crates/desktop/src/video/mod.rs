@@ -35,6 +35,8 @@ Needs ffmpeg.
   --loop-minutes N     length of the part that repeats (default 20)
   --fps N              frames per second: 24, 25, 30, 50 or 60 (default 30)
   --height N           picture height in pixels, 16:9 (default 1080)
+  --fade-in N          the sound fades in over the first N seconds
+                       (default 5; 0 for none)
   --fade-out N         the sound fades out over the last N seconds
                        (default 60; 0 for none)
   --lossless           keep the sound exactly as made (FLAC) instead of
@@ -67,7 +69,9 @@ struct Job {
     loop_secs: u64,
     fps: u32,
     size: [u32; 2],
-    /// The sound fades out over this much of each video's end.
+    /// The sound fades in over this much of each video's start,
+    fade_in_secs: f64,
+    /// and out over this much of its end.
     fade_secs: f64,
     /// The sound goes in as it is, not compressed.
     lossless: bool,
@@ -110,7 +114,7 @@ pub fn run(args: &[String], settings_file: Option<&Path>) -> Result<(), String> 
 fn parse(args: &[String], settings_file: Option<&Path>) -> Result<Job, String> {
     let settings = settings_file.map(Settings::load).unwrap_or_default();
     let (mut loop_minutes, mut fps, mut height) = (20.0, 30u32, 1080u32);
-    let (mut hours, mut fade_secs) = (vec![10.0], 60.0);
+    let (mut hours, mut fade_in_secs, mut fade_secs) = (vec![10.0], 5.0, 60.0);
     let mut preset = None;
     let mut out = None;
     let mut thumbnail_only = false;
@@ -134,6 +138,7 @@ fn parse(args: &[String], settings_file: Option<&Path>) -> Result<Job, String> {
                     .map(|n| number(arg, n.trim()))
                     .collect::<Result<_, _>>()?
             }
+            "--fade-in" => fade_in_secs = number(arg, value("a number of seconds")?)?,
             "--fade-out" => fade_secs = number(arg, value("a number of seconds")?)?,
             "--loop-minutes" => loop_minutes = number(arg, value("a number")?)?,
             "--fps" => fps = number(arg, value("a number")?)?,
@@ -174,6 +179,9 @@ fn parse(args: &[String], settings_file: Option<&Path>) -> Result<Job, String> {
 
     if hours.iter().any(|&h| !(h > 0.0 && h <= 24.0)) {
         return Err("--hours must be more than 0 and at most 24".into());
+    }
+    if !(0.0..=600.0).contains(&fade_in_secs) {
+        return Err("--fade-in must be between 0 and 600 seconds".into());
     }
     if !(0.0..=600.0).contains(&fade_secs) {
         return Err("--fade-out must be between 0 and 600 seconds".into());
@@ -229,6 +237,7 @@ fn parse(args: &[String], settings_file: Option<&Path>) -> Result<Job, String> {
         loop_secs,
         fps,
         size: [(height * 16 / 9).next_multiple_of(2), height],
+        fade_in_secs,
         fade_secs,
         lossless,
         videos,
@@ -358,6 +367,11 @@ fn join(
     let again = (repeats - 1).to_string();
     let mut filter = format!("volume={gain_db:.3}dB");
     // Sound that stops at once can wake whoever fell asleep to it.
+    // Nor should it start at once, at full volume.
+    let fade_in = job.fade_in_secs.min(video.total_secs / 2.0);
+    if fade_in > 0.0 {
+        filter += &format!(",afade=t=in:st=0:d={fade_in}:curve=qua");
+    }
     let fade = job.fade_secs.min(video.total_secs / 2.0);
     if fade > 0.0 {
         let from = video.total_secs - fade;
@@ -588,5 +602,6 @@ mod tests {
         assert!(job(&["--hours", "1,x"]).is_err());
         assert!(job(&["--hours", "0"]).is_err());
         assert!(job(&["--fade-out", "-1"]).is_err());
+        assert!(job(&["--fade-in", "601"]).is_err());
     }
 }

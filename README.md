@@ -160,6 +160,7 @@ It does not draw ten hours. It makes one seamless loop of the sound, 20 minutes 
 | `--loop-minutes N` | Length of the part that repeats. Default 20. |
 | `--fps N` | 24, 25, 30, 50 or 60. Default 30. |
 | `--height N` | Picture height: 1080 (default), 1440, 2160 … |
+| `--fade-in N` | The sound fades in over the first N seconds, so that it does not start at full volume. Default 5; 0 for none. |
 | `--fade-out N` | The sound fades out over the last N seconds, so that it does not stop at once. Default 60; 0 for none. |
 | `--lossless` | Keep the sound exactly as it was made (FLAC) instead of compressing it (AAC). Joining is several times faster and the file a little bigger; not every player plays such a file. |
 | `-o FILE.mp4`, `--out FILE.mp4` | Where to write it. Default: the current folder, named after the preset and length. With several lengths, each gets its length in the name. |
