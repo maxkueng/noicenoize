@@ -4,7 +4,7 @@ A colored-noise generator for Linux and Android. You shape the noise yourself, f
 
 ![NoiceNoize playing the Ocean preset](docs/screenshot.png)
 
-To listen without installing anything, the built-in sounds are on [YouTube](https://www.youtube.com/@noicenoize) as long, seamless videos.
+To listen without installing anything, the built-in presets are on [YouTube](https://www.youtube.com/@noicenoize) as long, seamless videos.
 
 - [Features](#features)
 - [Install on Linux](#install-on-linux)
