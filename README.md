@@ -167,6 +167,8 @@ It does not draw ten hours. It makes one seamless loop of the sound, 20 minutes 
 
 A picture to go with the video, `ocean-10h.png`, is written next to it. The sound is as loud as it can be without clipping, whatever volume the app is set to. The colors are the ones chosen under *Visuals* in the app. Expect roughly 25 MB per minute of video at 1080p, so about 15 GB for ten hours; the loop takes a few minutes to draw with a graphics card and much longer without one.
 
+A known imperfection: where the loop repeats, the stereo view of sounds close to plain white noise goes soft at its edge for about three seconds. The sound is as loud there as anywhere else.
+
 ### On Android
 
 <img src="docs/android-waterfall.png" alt="The waterfall on Android" width="270"> <img src="docs/android-stereo.png" alt="The stereo field on Android" width="270">

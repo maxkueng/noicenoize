@@ -131,6 +131,15 @@ const CROSSFADE_SECS: usize = 3;
 /// With `seamless_loop` the result can repeat without a seam: swells and
 /// drift are laid out to come round exactly at the end, and the noise of
 /// the last few seconds is crossfaded into what came just before the start.
+///
+/// A known imperfection: two noises mixed are as loud as one but spread
+/// differently. Their samples bunch towards the middle and their peaks
+/// reach up to 40% further. Noise that is hardly filtered (White) has
+/// evenly spread samples, so for the length of the crossfade its stereo
+/// view loses its sharp edge, and its loudest peak, which sets the volume
+/// of a video, is higher than the rest of the loop needs. Closing the loop
+/// without a crossfade (noise that itself repeats, filters settled into
+/// it) would mend both.
 pub fn render(
     params: &Params,
     sample_rate: u32,
