@@ -21,3 +21,13 @@ runs:
     - name: JDK 21
       shell: bash
       run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+    # Without this every run fetches every library again, and Maven Central
+    # now and then answers the runners with "429 Too Many Requests".
+    - name: Keep what Gradle downloads
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.gradle/caches/modules-2
+          ~/.gradle/wrapper
+        key: gradle-${{ hashFiles('android/gradle/libs.versions.toml', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/**/*.gradle.kts') }}
+        restore-keys: gradle-
