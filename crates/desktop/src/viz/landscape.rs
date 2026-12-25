@@ -56,10 +56,9 @@ pub fn paint(waterfall: &Waterfall, ui: &egui::Ui, rect: Rect, plot_x: (f32, f32
         let lies = rect.top() + height * at.lies;
         let rise = height * at.rise;
         let half = width / 2.0 * at.half;
-        // A far line is short, and needs fewer corners.
-        let every = if near < 0.25 { 2 } else { 1 };
+        // Every line has the same corners all the way: with fewer of them
+        // far away, a line changed shape where it got the rest.
         let line: Vec<Pos2> = (0..row.len())
-            .step_by(every)
             .map(|i| {
                 let across = i as f32 / (row.len() - 1) as f32 * 2.0 - 1.0;
                 let up = ((row[i] - (top - RANGE)) / RANGE).max(0.0).powf(1.35);
@@ -85,8 +84,12 @@ pub fn paint(waterfall: &Waterfall, ui: &egui::Ui, rect: Rect, plot_x: (f32, f32
         let light = (0.16 + 0.84 * near.min(1.0).powf(0.8)) * (age / 0.05).min(1.0);
         let color = mix(st.tint, st.hot, 0.3 * near.min(1.0));
         let thick = 0.8 + 0.8 * near.min(1.0);
-        if st.glow > 0.0 && near > 0.08 {
-            let glow = color.gamma_multiply(0.07 * st.glow * light).additive();
+        // The glow comes in gradually too; at the horizon it would only blur.
+        let glowing = ((near - 0.04) / 0.1).clamp(0.0, 1.0);
+        if st.glow > 0.0 && glowing > 0.0 {
+            let glow = color
+                .gamma_multiply(0.07 * st.glow * light * glowing)
+                .additive();
             painter.line(line.clone(), Stroke::new(thick * 3.0, glow));
         }
         // Flat ground is dimmer than the hills that stand on it.
