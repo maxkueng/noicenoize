@@ -2,12 +2,8 @@
 
 use super::style::{PANEL_BG, mix};
 use super::{Scene, freq_x};
-use eframe::egui::text::LayoutJob;
-use eframe::egui::{self, Align, Align2, Color32, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
+use eframe::egui::{self, Align2, Color32, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use noicenoize_core::analysis::{DB_BOTTOM, DB_TOP, FREQ_TICKS, POINTS, Spectrum, freq_at};
-
-/// Below this width the legend would run into the title.
-const LEGEND_MIN_WIDTH: f32 = 380.0;
 
 pub fn paint(spectrum: &Spectrum, ui: &egui::Ui, rect: Rect, plot_x: (f32, f32), scene: &Scene) {
     let painter = ui.painter_at(rect);
@@ -92,47 +88,6 @@ pub fn paint(spectrum: &Spectrum, ui: &egui::Ui, rect: Rect, plot_x: (f32, f32),
         4.0,
     ));
 
-    let inset = (st.title_size * 0.3).round();
-    let corner = pos2(plot.right() - inset, plot.top() + inset);
-    // Filled in below, once the size of the text is known.
-    let backing = painter.add(Shape::Noop);
-    let title = painter.text(
-        corner,
-        Align2::RIGHT_TOP,
-        scene.title,
-        FontId::proportional(st.title_size),
-        st.title,
-    );
-    let below = pos2(corner.x, title.bottom() + 1.0);
-    match scene.caption {
-        Some(caption) => {
-            let mut job = LayoutJob::simple(
-                caption.to_owned(),
-                st.label_font(),
-                mix(label, st.title, 0.4),
-                plot.width() * 0.75,
-            );
-            job.halign = Align::RIGHT;
-            let galley = painter.layout_job(job);
-            // The curves can run through here; keep the words readable.
-            let text = title.union(galley.rect.translate(below.to_vec2()));
-            painter.set(
-                backing,
-                Shape::rect_filled(text.expand(inset), 6.0, PANEL_BG.gamma_multiply(0.8)),
-            );
-            painter.galley(below, galley, label);
-        }
-        None if plot.width() >= LEGEND_MIN_WIDTH => {
-            painter.text(
-                below,
-                Align2::RIGHT_TOP,
-                "glow: measured · faint: peaks · dashed: designed",
-                font.clone(),
-                label,
-            );
-        }
-        None => {}
-    }
     painter.text(
         pos2(rect.left() + 8.0, plot.bottom() + 4.0),
         Align2::LEFT_TOP,

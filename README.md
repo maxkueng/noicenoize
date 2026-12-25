@@ -26,7 +26,7 @@ To listen without installing anything, the built-in presets are on [YouTube](htt
 - **Presets.** 14 built in, and you can save your own. *Deep Red (YT 6h)* was fitted to the measured spectrum of a popular 6-hour "Super Deep Red Noise" video. It matches within 0.7 dB from 5 Hz to 3 kHz.
 - **Visuals.**
   - Live spectrum, drawn over the shape your settings are designed to produce.
-  - A 30-second waterfall of the spectrum, or the last seconds as a landscape of lines that comes toward you.
+  - A 30-second waterfall of the spectrum, or the last seconds as a landscape of lines that comes toward you. The two panels beside the stereo field each show whichever of the three you choose.
   - A stereo-field cloud, plus level and correlation meters.
   - Colors follow the noise color, or choose one of 9 palettes or your own colors.
 - **Sleep timer** that fades out over the last minute.

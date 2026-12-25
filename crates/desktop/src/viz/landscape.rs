@@ -28,15 +28,18 @@ const STEP: usize = 2;
 /// the waterfall's scale below it lies flat: about 52 dB.
 const RANGE: f32 = 0.5;
 
-/// Paints the landscape. Returns whether hills are still on their way to
+/// Paints the landscape, its horizon below the top `clear` points of `rect`:
+/// the title may be there. Returns whether hills are still on their way to
 /// the front: then frames should keep coming, though the sound has stopped.
-pub fn paint(waterfall: &Waterfall, ui: &egui::Ui, rect: Rect, scene: &Scene) -> bool {
+pub fn paint(waterfall: &Waterfall, ui: &egui::Ui, rect: Rect, scene: &Scene, clear: f32) -> bool {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 8.0, PANEL_BG);
     let painter = ui.painter_at(rect.shrink(2.0));
     let (width, height) = (rect.width(), rect.height());
     let center = rect.center().x;
     let st = scene.style;
+    // The far hills rise a little above the horizon.
+    let horizon_at = HORIZON.max(clear / height + place(0.0, 0.0).rise).min(0.5);
 
     // A row stays a line, or stays left out, all the way to the front.
     let skip = (waterfall.row_count() % EVERY as u64) as usize;
@@ -54,7 +57,7 @@ pub fn paint(waterfall: &Waterfall, ui: &egui::Ui, rect: Rect, scene: &Scene) ->
     // From the horizon to the front: the newest row first.
     for (k, row) in &rows {
         let age = (*k as f32 + phase) / SPAN as f32;
-        let at = place(age);
+        let at = place(age, horizon_at);
         let near = at.near;
         let lies = rect.top() + height * at.lies;
         let rise = height * at.rise;
@@ -105,7 +108,7 @@ pub fn paint(waterfall: &Waterfall, ui: &egui::Ui, rect: Rect, scene: &Scene) ->
 
     // The horizon, where the sound of this moment comes in: a bar of light
     // that the lines set out from. It says "now" without the word.
-    let born = place(0.0);
+    let born = place(0.0, horizon_at);
     let horizon = rect.top() + height * born.lies;
     let reach = width / 2.0 * born.half;
     let bar = vec![
@@ -149,11 +152,11 @@ struct Place {
 /// Nothing here may stop or be capped at the front edge or past it. A line
 /// keeps moving through the picture until all of it has left, and whatever
 /// stops growing on the way makes it seem to slide sideways or to drop.
-fn place(age: f32) -> Place {
+fn place(age: f32, horizon: f32) -> Place {
     let near = age.powf(1.6);
     Place {
         near,
-        lies: HORIZON + (1.0 - HORIZON) * near,
+        lies: horizon + (1.0 - horizon) * near,
         rise: 0.07 + 0.30 * near,
         // Wide: the horizon fits in the picture, the front runs out of it
         // at both sides.
@@ -207,13 +210,13 @@ mod tests {
     fn a_line_moves_evenly_until_it_has_left_the_picture() {
         let last = DRAWN as f32 / SPAN as f32;
         // By the last row drawn, even the tallest hill is below the bottom.
-        let end = place(last);
+        let end = place(last, HORIZON);
         assert!(end.lies - TALLEST * end.rise > 1.0);
         // The top of a tall hill and the end of a line: from one frame to
         // the next their speed never changes by more than a little.
         let step = 1.0 / (SPAN as f32 * 6.0);
         let track = |of: fn(&Place) -> f32| {
-            let at = |n: usize| of(&place(0.05 + n as f32 * step));
+            let at = |n: usize| of(&place(0.05 + n as f32 * step, HORIZON));
             let frames = ((last - 0.05) / step) as usize;
             for n in 1..frames - 1 {
                 let (before, after) = (at(n) - at(n - 1), at(n + 1) - at(n));
