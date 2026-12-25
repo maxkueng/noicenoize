@@ -15,6 +15,16 @@ pub const PALETTES: [(&str, [u8; 3], [u8; 3]); 9] = [
     ("Graphite", [115, 115, 128], [240, 240, 245]),
 ];
 
+/// How the recent history of the spectrum is drawn.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum History {
+    /// A picture with time running down it, the level as color.
+    #[default]
+    Waterfall,
+    /// Lines that come toward the viewer, the level as height.
+    Landscape,
+}
+
 /// How the user wants the visuals colored. Saved with the settings.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -25,6 +35,7 @@ pub struct Look {
     pub hot: [u8; 3],
     pub glow: f32,
     pub waterfall_gamma: f32,
+    pub history: History,
 }
 
 impl Default for Look {
@@ -35,6 +46,7 @@ impl Default for Look {
             hot: [255, 210, 120],
             glow: 1.0,
             waterfall_gamma: 1.3,
+            history: History::Waterfall,
         }
     }
 }
@@ -67,6 +79,14 @@ pub fn noise_tint(alpha: f64) -> [u8; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_from_before_the_landscape_still_load() {
+        let old = r#"{"follow_noise":false,"tint":[1,2,3],"hot":[4,5,6],"glow":0.5,"waterfall_gamma":2.0}"#;
+        let look: Look = serde_json::from_str(old).unwrap();
+        assert_eq!(look.history, History::Waterfall);
+        assert_eq!(look.tint, [1, 2, 3]);
+    }
 
     #[test]
     fn noise_tint_hits_its_stops_and_clamps() {
