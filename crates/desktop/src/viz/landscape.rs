@@ -31,8 +31,8 @@ pub fn paint(waterfall: &Waterfall, ui: &egui::Ui, rect: Rect, plot_x: (f32, f32
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 8.0, PANEL_BG);
     let painter = ui.painter_at(rect.shrink(2.0));
-    let (width, height) = (plot_x.1 - plot_x.0, rect.height());
-    let center = (plot_x.0 + plot_x.1) / 2.0;
+    let (width, height) = (rect.width(), rect.height());
+    let center = rect.center().x;
     let st = scene.style;
 
     // A row stays a line, or stays left out, all the way to the front.
@@ -101,7 +101,7 @@ pub fn paint(waterfall: &Waterfall, ui: &egui::Ui, rect: Rect, plot_x: (f32, f32
     }
 
     let font = st.label_font();
-    let left = center - width / 2.0 * 0.45 - 8.0;
+    let left = center - width / 2.0 * place(0.0).half - 8.0;
     let horizon = rect.top() + height * HORIZON;
     painter.text(
         pos2(left, horizon),
@@ -127,7 +127,7 @@ struct Place {
     lies: f32,
     /// How far its loudest part rises above that, in picture heights.
     rise: f32,
-    /// Half its width: 1 is half the width of the spectrum above.
+    /// Half its width: 1 is half the width of the picture.
     half: f32,
 }
 
@@ -143,7 +143,9 @@ fn place(age: f32) -> Place {
         near,
         lies: HORIZON + (1.0 - HORIZON) * near,
         rise: 0.07 + 0.30 * near,
-        half: 0.45 + 0.55 * near,
+        // Wide: the horizon fits in the picture, the front runs out of it
+        // at both sides.
+        half: 0.66 + 0.94 * near,
     }
 }
 
