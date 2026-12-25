@@ -12,7 +12,7 @@ use noicenoize_core::analysis::{POINTS, Waterfall};
 /// Rows between the horizon and the front edge.
 const SPAN: usize = 90;
 /// Rows drawn: those past the front edge still have hills in the picture.
-const DRAWN: usize = SPAN * 27 / 20;
+const DRAWN: usize = SPAN * 29 / 20;
 /// How far down the picture the horizon lies.
 const HORIZON: f32 = 0.24;
 /// Every this many rows make a line: more would only crowd the horizon.
@@ -50,9 +50,11 @@ pub fn paint(waterfall: &Waterfall, ui: &egui::Ui, rect: Rect, plot_x: (f32, f32
         // Far lines crowd at the horizon.
         let near = age.powf(1.6);
         let lies = rect.top() + height * (HORIZON + (1.0 - HORIZON) * near);
-        let rise = height * (0.07 + 0.30 * near.min(1.0));
-        // At the front edge a line is as wide as the spectrum above it.
-        let half = width / 2.0 * (0.45 + 0.55 * near.min(1.0));
+        let rise = height * (0.07 + 0.30 * near.min(1.3));
+        // At the front edge a line is as wide as the spectrum above it, and
+        // past it wider still: a line that stopped widening would seem to
+        // slide sideways.
+        let half = width / 2.0 * (0.45 + 0.55 * near);
         // A far line is short, and needs fewer corners.
         let every = if near < 0.25 { 2 } else { 1 };
         let line: Vec<Pos2> = (0..row.len())
@@ -107,7 +109,11 @@ pub fn paint(waterfall: &Waterfall, ui: &egui::Ui, rect: Rect, plot_x: (f32, f32
     );
     let ago = format!("-{:.0}s", SPAN as f64 * ROW_SECS);
     let corner = pos2(plot_x.0 - 6.0, rect.bottom() - 8.0);
-    painter.text(corner, Align2::RIGHT_BOTTOM, ago, font, st.label);
+    // The front lines run through here.
+    let backing = painter.add(Shape::Noop);
+    let text = painter.text(corner, Align2::RIGHT_BOTTOM, ago, font, st.label);
+    let behind = Shape::rect_filled(text.expand(3.0), 4.0, PANEL_BG.gamma_multiply(0.8));
+    painter.set(backing, behind);
 }
 
 /// A row with its raggedness evened out a little, at every [`STEP`]th point.
