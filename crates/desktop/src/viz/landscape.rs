@@ -13,6 +13,8 @@ const SPAN: usize = 90;
 /// Rows drawn: those past the front edge still have hills in the picture,
 /// until [`place`] has taken the highest of them below it.
 const DRAWN: usize = SPAN * 5 / 3;
+/// A row that nowhere rises above this, on the waterfall's scale, is silence.
+const QUIET: f32 = 0.15;
 /// The highest a line rises, in units of [`Place::rise`]: a little above
 /// the loudest part of the sound, for single moments that stand out.
 const TALLEST: f32 = 1.28;
@@ -26,7 +28,9 @@ const STEP: usize = 2;
 /// the waterfall's scale below it lies flat: about 52 dB.
 const RANGE: f32 = 0.5;
 
-pub fn paint(waterfall: &Waterfall, ui: &egui::Ui, rect: Rect, scene: &Scene) {
+/// Paints the landscape. Returns whether hills are still on their way to
+/// the front: then frames should keep coming, though the sound has stopped.
+pub fn paint(waterfall: &Waterfall, ui: &egui::Ui, rect: Rect, scene: &Scene) -> bool {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 8.0, PANEL_BG);
     let painter = ui.painter_at(rect.shrink(2.0));
@@ -117,12 +121,14 @@ pub fn paint(waterfall: &Waterfall, ui: &egui::Ui, rect: Rect, scene: &Scene) {
             color.gamma_multiply(t * t * (3.0 - 2.0 * t))
         }
     };
-    for (wide, strength) in [(16.0, 0.05), (9.0, 0.10), (4.5, 0.25)] {
+    for (wide, strength) in [(12.0, 0.03), (6.0, 0.06), (3.0, 0.14)] {
         let glow = st.tint.gamma_multiply(strength * st.glow).additive();
         painter.line(bar.clone(), PathStroke::new_uv(wide, tapered(glow)));
     }
-    let core = mix(st.hot, Color32::WHITE, 0.4);
-    painter.line(bar, PathStroke::new_uv(1.6, tapered(core)));
+    let core = mix(PANEL_BG, st.hot, 0.75);
+    painter.line(bar, PathStroke::new_uv(1.3, tapered(core)));
+
+    rows.iter().any(|r| sounds(&r.1))
 }
 
 /// Where a line is drawn.
@@ -173,14 +179,24 @@ fn smoothed(row: &[f32]) -> Vec<f32> {
         .collect()
 }
 
-/// The loudest part of what is in the picture, on the waterfall's scale:
-/// the highest point of the rows' average, so that it holds still while
-/// single rows come and go.
+/// The loudest part of the sound in the picture, on the waterfall's scale:
+/// the highest point of the average of the rows that have sound in them.
+///
+/// The average, so that it holds still while single rows come and go. Only
+/// the rows with sound, so that it also holds still while the picture fills
+/// after a start and empties after a stop: counting the silent rows in, the
+/// scale moved with every new row, and all the lines jumped with it.
 fn loudest(rows: &[(usize, Vec<f32>)]) -> f32 {
-    let points = rows.first().map_or(0, |r| r.1.len());
+    let sounding: Vec<&Vec<f32>> = rows.iter().map(|r| &r.1).filter(|r| sounds(r)).collect();
+    let points = sounding.first().map_or(0, |r| r.len());
     (0..points)
-        .map(|i| rows.iter().map(|r| r.1[i]).sum::<f32>() / rows.len() as f32)
+        .map(|i| sounding.iter().map(|r| r[i]).sum::<f32>() / sounding.len() as f32)
         .fold(RANGE, f32::max)
+}
+
+/// Whether a row has more in it than silence.
+fn sounds(row: &[f32]) -> bool {
+    row.iter().any(|&v| v > QUIET)
 }
 
 #[cfg(test)]
@@ -233,5 +249,9 @@ mod tests {
         // One loud row among quiet ones does not set it.
         let mixed = vec![(0, vec![0.9; 8]), (2, vec![0.5; 8]), (4, vec![0.7; 8])];
         assert!((loudest(&mixed) - 0.7).abs() < 1e-6);
+        // While the picture fills or empties it is the same as when full.
+        let mut filling = rows(0.8);
+        filling.extend((2..60).map(|k| (k * 2, vec![0.0; 8])));
+        assert_eq!(loudest(&filling), 0.8);
     }
 }

@@ -38,12 +38,14 @@ pub struct Viz {
     analyzer: Analyzer,
     waterfall: WaterfallView,
     stereo: StereoView,
+    /// The landscape was painted last, and had hills on their way.
+    landscape_moving: bool,
 }
 
 impl Viz {
     /// Something is still moving, so frames should keep coming.
     pub fn active(&self) -> bool {
-        self.analyzer.active()
+        self.analyzer.active() || self.landscape_moving
     }
 
     /// Takes in the latest output. `params` and `fs` are what is playing.
@@ -84,12 +86,16 @@ impl Viz {
         let plot_x = (spectrum.left() + 44.0, spectrum.right() - 12.0);
         let analyzer = &mut self.analyzer;
         spectrum::paint(&analyzer.spectrum, ui, spectrum, plot_x, &scene);
+        self.landscape_moving = false;
         match style.history {
             History::Waterfall => {
                 self.waterfall
                     .paint(&analyzer.waterfall, ui, waterfall, plot_x, &scene)
             }
-            History::Landscape => landscape::paint(&analyzer.waterfall, ui, waterfall, &scene),
+            History::Landscape => {
+                self.landscape_moving =
+                    landscape::paint(&analyzer.waterfall, ui, waterfall, &scene);
+            }
         }
         self.stereo.paint(&mut analyzer.stereo, ui, stereo, style);
     }
