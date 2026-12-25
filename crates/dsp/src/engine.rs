@@ -9,13 +9,82 @@ use std::f64::consts::PI;
 /// Modulation (swells, cutoff drift) is recomputed once per this many frames.
 const MOD_BLOCK: usize = 32;
 
+/// A change of filters is crossfaded over this long.
+const FADE_SECS: f64 = 0.12;
+
 #[derive(Clone, Copy)]
 struct Channel {
     color: [f64; MAX_COLOR],
     hp: [BqState; 4],
     lp: [BqState; 4],
     eq: [BqState; 3],
-    crackle_env: f64,
+}
+
+impl Channel {
+    const SILENT: Self = Self {
+        color: [0.0; MAX_COLOR],
+        hp: [BqState::ZERO; 4],
+        lp: [BqState::ZERO; 4],
+        eq: [BqState::ZERO; 3],
+    };
+}
+
+/// The filters of one sound and what they remember: white noise goes in,
+/// the sound at its level comes out.
+#[derive(Clone)]
+struct Chain {
+    design: Design,
+    /// The low-pass as designed: cutoff and order. The one that runs moves
+    /// around it with the swells and the drift.
+    lp: Option<(f64, u8)>,
+    lp_live: [Biquad; 4],
+    n_lp_live: usize,
+    ch: [Channel; 2],
+}
+
+impl Chain {
+    fn new(p: &Params, fs: f64) -> Self {
+        Self {
+            design: Design::new(p, fs),
+            lp: p.lp_on.then_some((p.lp_hz, p.lp_order)),
+            lp_live: [Biquad::default(); 4],
+            n_lp_live: 0,
+            ch: [Channel::SILENT; 2],
+        }
+    }
+
+    /// Moves the low-pass to `mult` times its designed cutoff.
+    fn tune(&mut self, mult: f64) {
+        self.n_lp_live = match self.lp {
+            Some((hz, order)) => {
+                butterworth(self.design.fs, hz * mult, order, false, &mut self.lp_live)
+            }
+            None => 0,
+        };
+    }
+
+    #[inline]
+    fn filter(&mut self, c: usize, x: f64) -> f64 {
+        let d = &self.design;
+        let st = &mut self.ch[c];
+        let mut y = x;
+        for i in 0..d.n_color {
+            let s = &d.color[i];
+            let out = s.b0 * y + st.color[i];
+            st.color[i] = s.b1 * y - s.a1 * out;
+            y = out;
+        }
+        for i in 0..d.n_hp {
+            y = run_biquad(&d.hp[i], &mut st.hp[i], y);
+        }
+        for i in 0..self.n_lp_live {
+            y = run_biquad(&self.lp_live[i], &mut st.lp[i], y);
+        }
+        for i in 0..d.n_eq {
+            y = run_biquad(&d.eq[i], &mut st.eq[i], y);
+        }
+        y * d.norm
+    }
 }
 
 /// Swells and drift laid out in advance so that they repeat exactly after
@@ -78,13 +147,16 @@ impl LoopPlan {
 pub struct Engine {
     fs: f64,
     params: Params,
-    design: Design,
-    lp_live: [Biquad; 4],
-    n_lp_live: usize,
-    ch: [Channel; 2],
+    chain: Chain,
+    /// The sound before the last change of filters, while it fades out, and
+    /// how much of it is left (1 to 0).
+    leaving: Option<(Chain, f64)>,
+    /// The filters are behind the settings: a change came during a fade.
+    stale: bool,
+    lp_mult: f64,
+    crackle_env: [f64; 2],
     rng: [Rng; 2],
     rng_ctl: Rng,
-    norm_s: f64,
     vol_s: f64,
     gate: f64,
     smooth_k: f64,
@@ -103,22 +175,15 @@ pub struct Engine {
 impl Engine {
     pub fn new(params: Params, fs: f64) -> Self {
         let s = seed();
-        let design = Design::new(&params, fs);
         let mut e = Self {
             fs,
             params,
-            norm_s: design.norm,
             vol_s: db_to_gain(params.volume_db),
-            design,
-            lp_live: [Biquad::default(); 4],
-            n_lp_live: 0,
-            ch: [Channel {
-                color: [0.0; MAX_COLOR],
-                hp: [BqState::default(); 4],
-                lp: [BqState::default(); 4],
-                eq: [BqState::default(); 3],
-                crackle_env: 0.0,
-            }; 2],
+            chain: Chain::new(&params, fs),
+            leaving: None,
+            stale: false,
+            lp_mult: 1.0,
+            crackle_env: [0.0; 2],
             rng: [Rng::new(s), Rng::new(s ^ 0xA5A5_5A5A_DEAD_BEEF)],
             rng_ctl: Rng::new(s.rotate_left(17)),
             gate: 0.0,
@@ -146,8 +211,28 @@ impl Engine {
         let redesign = design_key(&p) != design_key(&self.params);
         self.params = p;
         if redesign {
-            self.design = Design::new(&p, self.fs);
+            self.stale = true;
+            self.catch_up();
         }
+    }
+
+    /// Brings the filters up to the settings, unless a fade is under way:
+    /// then they wait for it to end.
+    ///
+    /// The new filters start from silence next to the old ones, and the
+    /// sound fades from the old to the new. Putting new coefficients on
+    /// filters that are running is what used to be done, and it could boom:
+    /// what a filter remembers of a bright sound is far too much for a deep
+    /// one.
+    fn catch_up(&mut self) {
+        if !self.stale || self.leaving.is_some() {
+            return;
+        }
+        self.stale = false;
+        let mut chain = Chain::new(&self.params, self.fs);
+        chain.tune(self.lp_mult);
+        let old = std::mem::replace(&mut self.chain, chain);
+        self.leaving = Some((old, 1.0));
     }
 
     /// Makes the swells and the cutoff drift repeat exactly every `seconds`,
@@ -225,41 +310,9 @@ impl Engine {
         self.mod_amp_prev = self.mod_amp;
         self.mod_amp = 1.0 - depth * 0.85 * (1.0 - w);
 
-        if p.lp_on {
-            let mult = 2f64.powf(depth * 1.5 * (w - 0.5) + p.drift_octaves * drift);
-            self.n_lp_live = butterworth(
-                self.fs,
-                p.lp_hz * mult,
-                p.lp_order,
-                false,
-                &mut self.lp_live,
-            );
-        } else {
-            self.n_lp_live = 0;
-        }
-    }
-
-    #[inline]
-    fn filter(&mut self, c: usize, x: f64) -> f64 {
-        let d = &self.design;
-        let st = &mut self.ch[c];
-        let mut y = x;
-        for i in 0..d.n_color {
-            let s = &d.color[i];
-            let out = s.b0 * y + st.color[i];
-            st.color[i] = s.b1 * y - s.a1 * out;
-            y = out;
-        }
-        for i in 0..d.n_hp {
-            y = run_biquad(&d.hp[i], &mut st.hp[i], y);
-        }
-        for i in 0..self.n_lp_live {
-            y = run_biquad(&self.lp_live[i], &mut st.lp[i], y);
-        }
-        for i in 0..d.n_eq {
-            y = run_biquad(&d.eq[i], &mut st.eq[i], y);
-        }
-        y
+        // A sound that is fading out keeps its low-pass where it was.
+        self.lp_mult = 2f64.powf(depth * 1.5 * (w - 0.5) + p.drift_octaves * drift);
+        self.chain.tune(self.lp_mult);
     }
 
     /// Fills an interleaved stereo buffer. `gate_target` is 0..1 (play/stop/sleep fade).
@@ -270,6 +323,7 @@ impl Engine {
         let w = self.params.width.clamp(0.0, 1.0);
         let width_g = (2.0 / (1.0 + w * w)).sqrt();
         let vol_target = db_to_gain(self.params.volume_db);
+        let fade_step = 1.0 / (FADE_SECS * self.fs);
 
         for frame in out.as_chunks_mut::<2>().0 {
             if self.block_pos == 0 {
@@ -279,7 +333,6 @@ impl Engine {
             let amp_mod = self.mod_amp_prev + (self.mod_amp - self.mod_amp_prev) * interp;
             self.block_pos = (self.block_pos + 1) % MOD_BLOCK;
 
-            self.norm_s += (self.design.norm - self.norm_s) * self.smooth_k;
             self.vol_s += (vol_target - self.vol_s) * self.smooth_k;
             if self.gate < gate_target {
                 self.gate = (self.gate + gate_step).min(gate_target);
@@ -289,26 +342,38 @@ impl Engine {
 
             let xl = self.rng[0].white();
             let xr = self.rng[1].white();
-            let l = self.filter(0, xl);
-            let r = self.filter(1, xr);
+            let mut l = self.chain.filter(0, xl);
+            let mut r = self.chain.filter(1, xr);
+            if let Some((old, left)) = &mut self.leaving {
+                // Both sounds are made from the same noise, so they add up
+                // like one sound and the fade can be a straight line.
+                let k = *left * *left * (3.0 - 2.0 * *left);
+                l += (old.filter(0, xl) - l) * k;
+                r += (old.filter(1, xr) - r) * k;
+                *left -= fade_step;
+                if *left <= 0.0 {
+                    self.leaving = None;
+                    self.catch_up();
+                }
+            }
             let m = 0.5 * (l + r);
             let s = 0.5 * (l - r) * w;
-            let mut yl = (m + s) * width_g * self.norm_s * amp_mod;
-            let mut yr = (m - s) * width_g * self.norm_s * amp_mod;
+            let mut yl = (m + s) * width_g * amp_mod;
+            let mut yr = (m - s) * width_g * amp_mod;
 
             if crackle_lvl > 0.0 && crackle_p > 0.0 {
                 if self.rng_ctl.unit() < crackle_p {
                     let u = self.rng_ctl.unit();
                     let amp = crackle_lvl * (0.05 + 0.95 * u * u * u);
                     let pan = self.rng_ctl.unit() * 0.5 * PI;
-                    self.ch[0].crackle_env += amp * pan.cos();
-                    self.ch[1].crackle_env += amp * pan.sin();
+                    self.crackle_env[0] += amp * pan.cos();
+                    self.crackle_env[1] += amp * pan.sin();
                 }
-                yl += self.ch[0].crackle_env * self.rng[0].white();
-                yr += self.ch[1].crackle_env * self.rng[1].white();
+                yl += self.crackle_env[0] * self.rng[0].white();
+                yr += self.crackle_env[1] * self.rng[1].white();
             }
-            self.ch[0].crackle_env *= self.crackle_decay;
-            self.ch[1].crackle_env *= self.crackle_decay;
+            self.crackle_env[0] *= self.crackle_decay;
+            self.crackle_env[1] *= self.crackle_decay;
 
             let g = self.vol_s * self.gate * self.gate;
             frame[0] = soft_clip(yl * g) as f32;
@@ -383,6 +448,96 @@ mod tests {
             ..Params::default()
         });
         assert!((rms / TARGET_RMS - 1.0).abs() < 0.08, "default: rms {rms}");
+    }
+
+    /// The loudest 5 ms in a rendering, as RMS of the left channel.
+    fn loudest(buf: &[f32]) -> f64 {
+        buf.chunks(480)
+            .map(|c| {
+                (c.iter()
+                    .step_by(2)
+                    .map(|&x| (x as f64).powi(2))
+                    .sum::<f64>()
+                    / 240.0)
+                    .sqrt()
+            })
+            .fold(0.0, f64::max)
+    }
+
+    fn playing(p: Params) -> Engine {
+        let mut e = Engine::new(p, 48000.0);
+        e.set_gate(1.0);
+        e.preroll(1.0);
+        e
+    }
+
+    fn white() -> Params {
+        Params {
+            color: 0.0,
+            hp_on: false,
+            lp_on: false,
+            ..Params::default()
+        }
+    }
+
+    fn black() -> Params {
+        Params {
+            color: 3.0,
+            hp_on: true,
+            hp_hz: 22.0,
+            lp_on: true,
+            lp_hz: 90.0,
+            ..Params::default()
+        }
+    }
+
+    #[test]
+    fn a_switch_from_bright_to_deep_does_not_boom() {
+        let steady = |p| {
+            let mut buf = vec![0f32; 48000 * 2 * 8];
+            playing(p).render(&mut buf, 1.0);
+            loudest(&buf)
+        };
+        let usual = steady(white()).max(steady(black()));
+        // Swapping the filters under the sound made this 5 times as loud.
+        for _ in 0..8 {
+            let mut e = playing(white());
+            e.set_params(black());
+            let mut buf = vec![0f32; 48000 * 2];
+            e.render(&mut buf, 1.0);
+            let ratio = loudest(&buf) / usual;
+            assert!(ratio < 1.5, "{ratio} times as loud as either sound");
+        }
+    }
+
+    #[test]
+    fn a_change_during_a_fade_arrives_after_it() {
+        let mut e = playing(white());
+        e.set_params(black());
+        let mut buf = vec![0f32; 480 * 2];
+        e.render(&mut buf, 1.0);
+        // Mid-fade, a third sound is asked for, and then a fourth.
+        let pink = Params {
+            color: 1.0,
+            ..white()
+        };
+        e.set_params(white());
+        e.set_params(pink);
+        assert!(e.leaving.is_some() && e.stale);
+        let mut buf = vec![0f32; 48000 * 2];
+        e.render(&mut buf, 1.0);
+        assert!(e.leaving.is_none() && !e.stale);
+        // What plays now is the last one asked for, at its usual level.
+        let mut expected = playing(pink);
+        let level = |e: &mut Engine| {
+            let mut buf = vec![0f32; 48000 * 2 * 4];
+            e.render(&mut buf, 1.0);
+            (buf.iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / buf.len() as f64).sqrt()
+        };
+        let (got, want) = (level(&mut e), level(&mut expected));
+        assert!((got / want - 1.0).abs() < 0.1, "{got} for {want}");
+        let highs = |e: &Engine| e.chain.design.power_at(8000.0) * e.chain.design.norm.powi(2);
+        assert_eq!(highs(&e), highs(&expected));
     }
 
     #[test]

@@ -196,6 +196,10 @@ pub(crate) struct BqState {
     pub(crate) z2: f64,
 }
 
+impl BqState {
+    pub(crate) const ZERO: Self = Self { z1: 0.0, z2: 0.0 };
+}
+
 #[inline]
 pub(crate) fn run_biquad(b: &Biquad, s: &mut BqState, x: f64) -> f64 {
     let y = b.b0 * x + s.z1;
