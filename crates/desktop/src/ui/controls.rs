@@ -59,6 +59,8 @@ impl NoiseApp {
                 });
             }
         }
+        // Saving is another matter than the list above it.
+        ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.new_preset_name)
