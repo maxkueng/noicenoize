@@ -5,7 +5,7 @@
 use super::Scene;
 use super::style::{PANEL_BG, mix};
 use eframe::egui::epaint::PathStroke;
-use eframe::egui::{self, Mesh, Pos2, Rect, Shape, Stroke, pos2};
+use eframe::egui::{self, Color32, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use noicenoize_core::analysis::{POINTS, Waterfall};
 
 /// Rows between the horizon and the front edge.
@@ -33,16 +33,6 @@ pub fn paint(waterfall: &Waterfall, ui: &egui::Ui, rect: Rect, scene: &Scene) {
     let (width, height) = (rect.width(), rect.height());
     let center = rect.center().x;
     let st = scene.style;
-
-    // The horizon, where the sound of this moment comes in. No words: the
-    // lines setting out from it say which way time runs.
-    let born = place(0.0);
-    let horizon = rect.top() + height * born.lies;
-    let reach = width / 2.0 * born.half;
-    painter.line_segment(
-        [pos2(center - reach, horizon), pos2(center + reach, horizon)],
-        Stroke::new(1.0, mix(PANEL_BG, st.tint, 0.45)),
-    );
 
     // A row stays a line, or stays left out, all the way to the front.
     let skip = (waterfall.row_count() % EVERY as u64) as usize;
@@ -108,6 +98,31 @@ pub fn paint(waterfall: &Waterfall, ui: &egui::Ui, rect: Rect, scene: &Scene) {
         };
         painter.line(line, PathStroke::new_uv(thick, lit));
     }
+
+    // The horizon, where the sound of this moment comes in: a bar of light
+    // that the lines set out from. It says "now" without the word.
+    let born = place(0.0);
+    let horizon = rect.top() + height * born.lies;
+    let reach = width / 2.0 * born.half;
+    let bar = vec![
+        pos2(center - reach, horizon),
+        pos2(center, horizon),
+        pos2(center + reach, horizon),
+    ];
+    // It thins out toward its ends.
+    let tapered = move |color: Color32| {
+        move |_: Rect, at: Pos2| {
+            let from_end = (1.0 - ((at.x - center) / reach).abs()).clamp(0.0, 1.0);
+            let t = (from_end / 0.25).min(1.0);
+            color.gamma_multiply(t * t * (3.0 - 2.0 * t))
+        }
+    };
+    for (wide, strength) in [(16.0, 0.05), (9.0, 0.10), (4.5, 0.25)] {
+        let glow = st.tint.gamma_multiply(strength * st.glow).additive();
+        painter.line(bar.clone(), PathStroke::new_uv(wide, tapered(glow)));
+    }
+    let core = mix(st.hot, Color32::WHITE, 0.4);
+    painter.line(bar, PathStroke::new_uv(1.6, tapered(core)));
 }
 
 /// Where a line is drawn.
