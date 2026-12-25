@@ -11,8 +11,12 @@ use noicenoize_core::analysis::{POINTS, Waterfall};
 
 /// Rows between the horizon and the front edge.
 const SPAN: usize = 90;
-/// Rows drawn: those past the front edge still have hills in the picture.
-const DRAWN: usize = SPAN * 29 / 20;
+/// Rows drawn: those past the front edge still have hills in the picture,
+/// until [`place`] has taken the highest of them below it.
+const DRAWN: usize = SPAN * 5 / 3;
+/// The highest a line rises, in units of [`Place::rise`]: a little above
+/// the loudest part of the sound, for single moments that stand out.
+const TALLEST: f32 = 1.28;
 /// How far down the picture the horizon lies.
 const HORIZON: f32 = 0.24;
 /// Every this many rows make a line: more would only crowd the horizon.
@@ -47,23 +51,19 @@ pub fn paint(waterfall: &Waterfall, ui: &egui::Ui, rect: Rect, plot_x: (f32, f32
     // From the horizon to the front: the newest row first.
     for (k, row) in &rows {
         let age = (*k as f32 + phase) / SPAN as f32;
-        // Far lines crowd at the horizon.
-        let near = age.powf(1.6);
-        let lies = rect.top() + height * (HORIZON + (1.0 - HORIZON) * near);
-        let rise = height * (0.07 + 0.30 * near.min(1.3));
-        // At the front edge a line is as wide as the spectrum above it, and
-        // past it wider still: a line that stopped widening would seem to
-        // slide sideways.
-        let half = width / 2.0 * (0.45 + 0.55 * near);
+        let at = place(age);
+        let near = at.near;
+        let lies = rect.top() + height * at.lies;
+        let rise = height * at.rise;
+        let half = width / 2.0 * at.half;
         // A far line is short, and needs fewer corners.
         let every = if near < 0.25 { 2 } else { 1 };
         let line: Vec<Pos2> = (0..row.len())
             .step_by(every)
             .map(|i| {
                 let across = i as f32 / (row.len() - 1) as f32 * 2.0 - 1.0;
-                let up = ((row[i] - (top - RANGE)) / RANGE)
-                    .clamp(0.0, 1.2)
-                    .powf(1.35);
+                let up = ((row[i] - (top - RANGE)) / RANGE).max(0.0).powf(1.35);
+                let up = up.min(TALLEST);
                 pos2(center + across * half, lies - up * rise)
             })
             .collect();
@@ -116,6 +116,34 @@ pub fn paint(waterfall: &Waterfall, ui: &egui::Ui, rect: Rect, plot_x: (f32, f32
     painter.set(backing, behind);
 }
 
+/// Where a line is drawn.
+struct Place {
+    /// 0 at the horizon, 1 at the front edge, more past it.
+    near: f32,
+    /// Where it lies, down the picture: 1 is the bottom.
+    lies: f32,
+    /// How far its loudest part rises above that, in picture heights.
+    rise: f32,
+    /// Half its width: 1 is half the width of the spectrum above.
+    half: f32,
+}
+
+/// Where the line of a row goes that is `age` old: 0 is new, 1 has reached
+/// the front edge. Far lines crowd at the horizon.
+///
+/// Nothing here may stop or be capped at the front edge or past it. A line
+/// keeps moving through the picture until all of it has left, and whatever
+/// stops growing on the way makes it seem to slide sideways or to drop.
+fn place(age: f32) -> Place {
+    let near = age.powf(1.6);
+    Place {
+        near,
+        lies: HORIZON + (1.0 - HORIZON) * near,
+        rise: 0.07 + 0.30 * near,
+        half: 0.45 + 0.55 * near,
+    }
+}
+
 /// A row with its raggedness evened out a little, at every [`STEP`]th point.
 fn smoothed(row: &[f32]) -> Vec<f32> {
     const WEIGHTS: [f32; 7] = [1.0, 3.0, 5.0, 6.0, 5.0, 3.0, 1.0];
@@ -147,6 +175,31 @@ fn loudest(rows: &[(usize, Vec<f32>)]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_moves_evenly_until_it_has_left_the_picture() {
+        let last = DRAWN as f32 / SPAN as f32;
+        // By the last row drawn, even the tallest hill is below the bottom.
+        let end = place(last);
+        assert!(end.lies - TALLEST * end.rise > 1.0);
+        // The top of a tall hill and the end of a line: from one frame to
+        // the next their speed never changes by more than a little.
+        let step = 1.0 / (SPAN as f32 * 6.0);
+        let track = |of: fn(&Place) -> f32| {
+            let at = |n: usize| of(&place(0.05 + n as f32 * step));
+            let frames = ((last - 0.05) / step) as usize;
+            for n in 1..frames - 1 {
+                let (before, after) = (at(n) - at(n - 1), at(n + 1) - at(n));
+                assert!(
+                    (after - before).abs() < 0.03 * before.abs().max(1e-4),
+                    "speed jumps from {before} to {after} at age {}",
+                    0.05 + n as f32 * step
+                );
+            }
+        };
+        track(|p| p.lies - TALLEST * p.rise);
+        track(|p| p.half);
+    }
 
     #[test]
     fn a_row_is_evened_out_but_keeps_its_level() {
