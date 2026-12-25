@@ -4,7 +4,7 @@ use super::widgets::{slider, swatch};
 use crate::app::NoiseApp;
 use crate::viz::{Style, noise_tint, rgb};
 use eframe::egui::{self, Slider};
-use noicenoize_core::look::{Look, PALETTES};
+use noicenoize_core::look::{History, Look, PALETTES};
 
 impl NoiseApp {
     pub fn visuals_section(&mut self, ui: &mut egui::Ui) {
@@ -48,6 +48,12 @@ impl NoiseApp {
             if a.changed() || b.changed() {
                 look.follow_noise = false;
             }
+        });
+        ui.horizontal(|ui| {
+            ui.label("History");
+            ui.selectable_value(&mut look.history, History::Waterfall, "Waterfall");
+            ui.selectable_value(&mut look.history, History::Landscape, "Landscape")
+                .on_hover_text("The last seconds as lines that come toward you");
         });
         slider(ui, true, "glow", Slider::new(&mut look.glow, 0.0..=2.5));
         slider(

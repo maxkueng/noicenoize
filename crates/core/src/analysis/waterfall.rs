@@ -72,11 +72,44 @@ impl Waterfall {
         self.row_count
     }
 
+    /// How far along the next row is, from 0 to 1: for a picture that moves
+    /// between one row and the next.
+    pub fn phase(&self) -> f64 {
+        (self.acc_secs / ROW_SECS).clamp(0.0, 1.0)
+    }
+
     /// The rows from newest to oldest, each [`POINTS`] values from 0 to 1.
     pub fn rows(&self) -> impl Iterator<Item = &[f32]> {
         (0..ROWS).map(move |k| {
             let r = (self.head + k) % ROWS;
             &self.rows[r * POINTS..(r + 1) * POINTS]
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_phase_runs_from_row_to_row() {
+        let mut w = Waterfall::new();
+        let frame = vec![-60.0; POINTS];
+        assert_eq!((w.row_count(), w.phase()), (0, 0.0));
+        // Four frames to a row.
+        let dt = ROW_SECS / 4.0;
+        w.push(&frame, dt);
+        assert_eq!(w.row_count(), 0);
+        assert!((w.phase() - 0.25).abs() < 1e-9);
+        for _ in 0..3 {
+            w.push(&frame, dt);
+        }
+        assert_eq!(w.row_count(), 1);
+        assert!(w.phase() < 1e-9);
+        // The newest row is first.
+        w.push(&vec![-25.0; POINTS], ROW_SECS);
+        let mut rows = w.rows();
+        assert_eq!(rows.next().unwrap()[0], 1.0);
+        assert!(rows.next().unwrap()[0] < 1.0);
     }
 }

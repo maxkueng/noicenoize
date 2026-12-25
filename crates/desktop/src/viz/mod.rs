@@ -1,5 +1,6 @@
 //! The visuals: draws what `noicenoize_core::analysis` measures.
 
+mod landscape;
 mod spectrum;
 mod stereo;
 mod style;
@@ -10,6 +11,7 @@ pub use style::{Style, noise_tint, rgb};
 use eframe::egui::{self, Rect, Sense, pos2, vec2};
 use noicenoize_core::analysis::{Analyzer, F_MIN};
 use noicenoize_core::audio::Shared;
+use noicenoize_core::look::History;
 use noicenoize_dsp::Params;
 use stereo::StereoView;
 use waterfall::WaterfallView;
@@ -61,8 +63,8 @@ impl Viz {
         self.analyzer.stereo.cloud_image();
     }
 
-    /// Paints into all the space `ui` has left: spectrum above waterfall on
-    /// the left, stereo field down the right.
+    /// Paints into all the space `ui` has left: spectrum above its history
+    /// (waterfall or landscape) on the left, stereo field down the right.
     pub fn show(&mut self, ui: &mut egui::Ui, style: Style, title: &str, caption: Option<&str>) {
         let (rect, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
         let scene = Scene {
@@ -82,8 +84,15 @@ impl Viz {
         let plot_x = (spectrum.left() + 44.0, spectrum.right() - 12.0);
         let analyzer = &mut self.analyzer;
         spectrum::paint(&analyzer.spectrum, ui, spectrum, plot_x, &scene);
-        self.waterfall
-            .paint(&analyzer.waterfall, ui, waterfall, plot_x, &scene);
+        match style.history {
+            History::Waterfall => {
+                self.waterfall
+                    .paint(&analyzer.waterfall, ui, waterfall, plot_x, &scene)
+            }
+            History::Landscape => {
+                landscape::paint(&analyzer.waterfall, ui, waterfall, plot_x, &scene)
+            }
+        }
         self.stereo.paint(&mut analyzer.stereo, ui, stereo, style);
     }
 }

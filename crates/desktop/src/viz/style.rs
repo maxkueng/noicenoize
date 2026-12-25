@@ -1,7 +1,7 @@
 //! The colors the painters use.
 
 use eframe::egui::{Color32, FontId};
-use noicenoize_core::look::{self, Look};
+use noicenoize_core::look::{self, History, Look};
 
 /// Background of each visual's panel.
 pub const PANEL_BG: Color32 = Color32::from_rgb(11, 11, 14);
@@ -21,6 +21,7 @@ impl Style {
         Style {
             glow: look.glow,
             waterfall_gamma: look.waterfall_gamma,
+            history: look.history,
             ..base
         }
     }
@@ -33,6 +34,7 @@ pub struct Style {
     pub hot: Color32,
     pub glow: f32,
     pub waterfall_gamma: f32,
+    pub history: History,
     /// Axis labels and captions.
     pub label: Color32,
     pub label_size: f32,
@@ -47,6 +49,7 @@ impl Style {
             hot: mix(tint, Color32::WHITE, 0.55),
             glow: 1.0,
             waterfall_gamma: 1.3,
+            history: History::Waterfall,
             label: Color32::from_gray(110),
             label_size: 11.0,
             title: Color32::from_gray(215),
