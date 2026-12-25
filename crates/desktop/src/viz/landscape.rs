@@ -5,8 +5,7 @@
 use super::Scene;
 use super::style::{PANEL_BG, mix};
 use eframe::egui::epaint::PathStroke;
-use eframe::egui::{self, Align2, Mesh, Pos2, Rect, Shape, Stroke, pos2};
-use noicenoize_core::analysis::waterfall::ROW_SECS;
+use eframe::egui::{self, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use noicenoize_core::analysis::{POINTS, Waterfall};
 
 /// Rows between the horizon and the front edge.
@@ -27,13 +26,23 @@ const STEP: usize = 2;
 /// the waterfall's scale below it lies flat: about 52 dB.
 const RANGE: f32 = 0.5;
 
-pub fn paint(waterfall: &Waterfall, ui: &egui::Ui, rect: Rect, plot_x: (f32, f32), scene: &Scene) {
+pub fn paint(waterfall: &Waterfall, ui: &egui::Ui, rect: Rect, scene: &Scene) {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 8.0, PANEL_BG);
     let painter = ui.painter_at(rect.shrink(2.0));
     let (width, height) = (rect.width(), rect.height());
     let center = rect.center().x;
     let st = scene.style;
+
+    // The horizon, where the sound of this moment comes in. No words: the
+    // lines setting out from it say which way time runs.
+    let born = place(0.0);
+    let horizon = rect.top() + height * born.lies;
+    let reach = width / 2.0 * born.half;
+    painter.line_segment(
+        [pos2(center - reach, horizon), pos2(center + reach, horizon)],
+        Stroke::new(1.0, mix(PANEL_BG, st.tint, 0.45)),
+    );
 
     // A row stays a line, or stays left out, all the way to the front.
     let skip = (waterfall.row_count() % EVERY as u64) as usize;
@@ -99,24 +108,6 @@ pub fn paint(waterfall: &Waterfall, ui: &egui::Ui, rect: Rect, plot_x: (f32, f32
         };
         painter.line(line, PathStroke::new_uv(thick, lit));
     }
-
-    let font = st.label_font();
-    let left = center - width / 2.0 * place(0.0).half - 8.0;
-    let horizon = rect.top() + height * HORIZON;
-    painter.text(
-        pos2(left, horizon),
-        Align2::RIGHT_CENTER,
-        "now",
-        font.clone(),
-        st.label,
-    );
-    let ago = format!("-{:.0}s", SPAN as f64 * ROW_SECS);
-    let corner = pos2(plot_x.0 - 6.0, rect.bottom() - 8.0);
-    // The front lines run through here.
-    let backing = painter.add(Shape::Noop);
-    let text = painter.text(corner, Align2::RIGHT_BOTTOM, ago, font, st.label);
-    let behind = Shape::rect_filled(text.expand(3.0), 4.0, PANEL_BG.gamma_multiply(0.8));
-    painter.set(backing, behind);
 }
 
 /// Where a line is drawn.

@@ -89,9 +89,7 @@ impl Viz {
                 self.waterfall
                     .paint(&analyzer.waterfall, ui, waterfall, plot_x, &scene)
             }
-            History::Landscape => {
-                landscape::paint(&analyzer.waterfall, ui, waterfall, plot_x, &scene)
-            }
+            History::Landscape => landscape::paint(&analyzer.waterfall, ui, waterfall, &scene),
         }
         self.stereo.paint(&mut analyzer.stereo, ui, stereo, style);
     }
