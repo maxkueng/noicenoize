@@ -15,14 +15,25 @@ pub const PALETTES: [(&str, [u8; 3], [u8; 3]); 9] = [
     ("Graphite", [115, 115, 128], [240, 240, 245]),
 ];
 
-/// How the recent history of the spectrum is drawn.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-pub enum History {
-    /// A picture with time running down it, the level as color.
-    #[default]
+/// What one of the two panels beside the stereo field shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Visual {
+    /// The spectrum of this moment, over the one the settings should give.
+    Spectrum,
+    /// The last half minute as a picture with time running down it, the
+    /// level as color.
     Waterfall,
-    /// Lines that come toward the viewer, the level as height.
+    /// The last seconds as lines that come toward the viewer, the level as
+    /// height.
     Landscape,
+}
+
+impl Visual {
+    pub const ALL: [(Visual, &str); 3] = [
+        (Visual::Spectrum, "Spectrum"),
+        (Visual::Waterfall, "Waterfall"),
+        (Visual::Landscape, "Landscape"),
+    ];
 }
 
 /// How the user wants the visuals colored. Saved with the settings.
@@ -35,7 +46,11 @@ pub struct Look {
     pub hot: [u8; 3],
     pub glow: f32,
     pub waterfall_gamma: f32,
-    pub history: History,
+    /// The larger panel, on top.
+    pub upper: Visual,
+    /// The panel under it. Once this was the only choice, called `history`.
+    #[serde(alias = "history")]
+    pub lower: Visual,
 }
 
 impl Default for Look {
@@ -46,7 +61,8 @@ impl Default for Look {
             hot: [255, 210, 120],
             glow: 1.0,
             waterfall_gamma: 1.3,
-            history: History::Waterfall,
+            upper: Visual::Spectrum,
+            lower: Visual::Waterfall,
         }
     }
 }
@@ -84,8 +100,32 @@ mod tests {
     fn settings_from_before_the_landscape_still_load() {
         let old = r#"{"follow_noise":false,"tint":[1,2,3],"hot":[4,5,6],"glow":0.5,"waterfall_gamma":2.0}"#;
         let look: Look = serde_json::from_str(old).unwrap();
-        assert_eq!(look.history, History::Waterfall);
+        assert_eq!(
+            (look.upper, look.lower),
+            (Visual::Spectrum, Visual::Waterfall)
+        );
         assert_eq!(look.tint, [1, 2, 3]);
+    }
+
+    #[test]
+    fn settings_from_before_the_panels_could_be_chosen_still_load() {
+        let old = r#"{"glow":0.5,"history":"Landscape"}"#;
+        let look: Look = serde_json::from_str(old).unwrap();
+        assert_eq!(
+            (look.upper, look.lower),
+            (Visual::Spectrum, Visual::Landscape)
+        );
+        // And what is saved now comes back.
+        let chosen = Look {
+            upper: Visual::Landscape,
+            lower: Visual::Spectrum,
+            ..Look::default()
+        };
+        let back: Look = serde_json::from_str(&serde_json::to_string(&chosen).unwrap()).unwrap();
+        assert_eq!(
+            (back.upper, back.lower),
+            (Visual::Landscape, Visual::Spectrum)
+        );
     }
 
     #[test]

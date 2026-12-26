@@ -14,6 +14,8 @@ pub struct WaterfallView {
 }
 
 impl WaterfallView {
+    /// `axis`: write the frequencies under it. Right under a spectrum it
+    /// shares that one's.
     pub fn paint(
         &mut self,
         waterfall: &Waterfall,
@@ -21,12 +23,13 @@ impl WaterfallView {
         rect: Rect,
         plot_x: (f32, f32),
         scene: &Scene,
+        axis: bool,
     ) {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 8.0, PANEL_BG);
         let plot = Rect::from_min_max(
             pos2(plot_x.0, rect.top() + 8.0),
-            pos2(plot_x.1, rect.bottom() - 8.0),
+            pos2(plot_x.1, rect.bottom() - if axis { 24.0 } else { 8.0 }),
         );
 
         let st = scene.style;
@@ -52,15 +55,19 @@ impl WaterfallView {
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         painter.image(tex.id(), plot, uv, Color32::WHITE);
 
+        let label = scene.style.label;
+        let font = scene.style.label_font();
         let grid = Stroke::new(1.0, Color32::from_white_alpha(14));
-        for (f, _) in FREQ_TICKS {
+        for (f, t) in FREQ_TICKS {
             if f <= scene.f_max {
                 let x = freq_x(plot, f, scene.f_max);
                 painter.line_segment([pos2(x, plot.top()), pos2(x, plot.bottom())], grid);
+                if axis {
+                    let under = pos2(x, plot.bottom() + 4.0);
+                    painter.text(under, Align2::CENTER_TOP, t, font.clone(), label);
+                }
             }
         }
-        let label = scene.style.label;
-        let font = scene.style.label_font();
         let secs = ROWS as f64 * ROW_SECS;
         for (frac, t) in [
             (0.0, "now".to_string()),
